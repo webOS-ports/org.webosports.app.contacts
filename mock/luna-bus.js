@@ -57,7 +57,7 @@
 	  calls      [{kind, url, params, acg}] in call order
 	  db         the database: db.all(kind), db.byId(id)
 	  relaunch(params), set(url, rule)
-	  editContact(id, fields)   a change "from a sync", outside the app
+	  editContact(id, fields[, contactOnly])   a change "from a sync", outside the app
 */
 (function() {
 	"use strict";
@@ -947,9 +947,15 @@
 		(config.luna = config.luna || {})[inUrl] = inRule;
 	};
 	// A change made by a sync or another app, while Contacts is open.
-	mock.editContact = function(inId, inFields) {
+	// inContactOnly: only the contact changes, its person not (yet): the
+	// watches on the contact kinds fire, the person's does not.
+	mock.editContact = function(inId, inFields, inContactOnly) {
 		var c = Object.assign(db.byId(inId), clone(inFields));
 		db.store(c);
+		if (inContactOnly) {
+			fireWatches([c._kind]);
+			return;
+		}
 		linker.relink([inId]);
 		fireWatches([c._kind, "com.palm.person:1"]);
 	};

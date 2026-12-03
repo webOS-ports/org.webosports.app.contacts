@@ -148,6 +148,18 @@ t.test("accountRules: a SIM phonebook contact may be changed, a service number n
 	assert.deepStrictEqual(accountRules.deletePlan([adn, contact("c-sim")], ACCOUNTS),
 		{action: "others", ids: ["s1"], readOnlyName: "SIM", simIds: ["s1"]});
 });
+t.test("accountRules: the SIM accounts, and whether a person has a contact on one", function() {
+	assert.deepStrictEqual(accountRules.simAccountIds(ACCOUNTS), ["++HoXVohVCoSQNS7"]);
+	assert.deepStrictEqual(accountRules.simAccountIds([]), []);
+	assert.deepStrictEqual(accountRules.simAccountIds(undefined), []);
+	var ids = {"c-sim": true, "s1": true};
+	assert.strictEqual(accountRules.onSim({contactIds: ["c-mary", "s1"]}, ids), true);
+	assert.strictEqual(accountRules.onSim({contactIds: ["c-mary"]}, ids), false);
+	assert.strictEqual(accountRules.onSim({contactIds: ["toString"]}, ids), false, "only the ids' own keys");
+	assert.strictEqual(accountRules.onSim({}, ids), false);
+	assert.strictEqual(accountRules.onSim(null, ids), false);
+	assert.strictEqual(accountRules.onSim({contactIds: ["s1"]}, undefined), false);
+});
 t.test("accountRules: accounts new contacts can go to", function() {
 	var w = accountRules.writableAccounts(ACCOUNTS).map(function(inA) { return inA.templateId; }).sort();
 	assert.deepStrictEqual(w, ["com.palm.google", "com.palm.palmprofile"]);

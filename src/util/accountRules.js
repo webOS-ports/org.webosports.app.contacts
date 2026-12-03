@@ -46,6 +46,20 @@ function isSim(inContact) {
 	return !!inContact && /^com\.palm\.contact\.sim:/.test(inContact._kind || "");
 }
 
+//* The ids of the SIM accounts, one per SIM that has been in the phone.
+function simAccountIds(inAccounts) {
+	return (inAccounts || []).filter(function (inAccount) {
+		return inAccount.templateId === "com.palm.sim";
+	}).map(function (inAccount) { return inAccount._id; });
+}
+
+//* True when one of a person's contacts is in inSimIds ({contactId: true}).
+function onSim(inPerson, inSimIds) {
+	return ((inPerson && inPerson.contactIds) || []).some(function (inId) {
+		return Object.prototype.hasOwnProperty.call(inSimIds || {}, inId);
+	});
+}
+
 //* True when the app must not change or delete this contact.
 function isReadOnly(inContact, inAccounts) {
 	if (!inContact) {
@@ -221,6 +235,7 @@ function deletePlan(inContacts, inAccounts) {
 
 module.exports = {
 	contactsProvider: contactsProvider, contactKind: contactKind, byId: byId, isReadOnly: isReadOnly, isSim: isSim,
+	simAccountIds: simAccountIds, onSim: onSim,
 	writableAccounts: writableAccounts, defaultAccount: defaultAccount, icon: icon, name: name,
 	providersFor: providersFor, contactsAccounts: contactsAccounts, firstLaunchAccounts: firstLaunchAccounts, syncActivity: syncActivity,
 	deletePlan: deletePlan
