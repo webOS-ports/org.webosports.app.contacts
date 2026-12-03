@@ -58,4 +58,6 @@ The pieces
   `waitFor`, `screenshot`, ...).
 - `fixtures/acg/` is a copy of the device's
   `/usr/share/luna-service2/api-permissions.d` files for the services the app
-  calls.
+  calls. `com.palm.service.contacts.sim.api.json` is app-services'
+  `com.palm.service.contacts.sim/files/sysbus/` file, which a device has
+  once app-services ships that service.

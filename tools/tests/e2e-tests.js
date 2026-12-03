@@ -66,7 +66,8 @@ async function open(inOptions) {
 		acg: o.acg || ACG,
 		delay: o.delay || 0,
 		firstLaunch: !!o.firstLaunch,
-		locale: o.locale || ""
+		locale: o.locale || "",
+		simError: o.simError || null
 	};
 	page = await browser.newPage({width: o.width || 1024, height: o.height || 768,
 		initScripts: ["window.__MOCK_CONFIG__ = " + JSON.stringify(config) + ";", BUS]});
@@ -996,6 +997,122 @@ t.test("delete: a person left without contacts is deleted through the linker", a
 	assert.deepStrictEqual(calls.map(function(c) { return c.params; }), [{personId: "p-orphan"}]);
 	assert.strictEqual(await record("p-orphan"), null);
 	assert.deepStrictEqual(await dbDeletes(), []);
+});
+
+// --- SIM ---------------------------------------------------------------
+
+var SIM_ACCT = "++HoXVohVCoSQNS7";
+// The mock data with Joe, a SIM phonebook entry, and Mary's number also on the SIM.
+function simData() {
+	var d = data();
+	d.contacts.push({_id: "c-joe", _kind: "com.palm.contact.sim:1", accountId: SIM_ACCT, simEntryType: "adn", simIndex: 3,
+		name: {givenName: "Joe", familyName: "Sim", middleName: "", honorificPrefix: "", honorificSuffix: ""},
+		phoneNumbers: [{value: "0612345678", type: "type_sim"}]});
+	d.persons.push({_id: "p-joe", favorite: false, contactIds: ["c-joe"]});
+	d.contacts.push({_id: "c-mary-sim", _kind: "com.palm.contact.sim:1", accountId: SIM_ACCT, simEntryType: "adn", simIndex: 4,
+		name: {givenName: "Mary", familyName: "", middleName: "", honorificPrefix: "", honorificSuffix: ""},
+		phoneNumbers: [{value: "0699999999", type: "type_sim"}]});
+	d.persons.forEach(function(inP) {
+		if (inP._id === "p-mary") {
+			inP.contactIds.push("c-mary-sim");
+		}
+	});
+	return d;
+}
+function simCalls(inMethod) {
+	return lunaCalls("com.palm.service.contacts.sim/" + inMethod).then(function(inCalls) {
+		inCalls.forEach(function(c) { assert.ok(/^granted/.test(c.acg), c.url + ": " + c.acg); });
+		return inCalls.map(function(c) { return c.params; });
+	});
+}
+
+t.test("sim: a SIM contact's name and number are saved through the SIM service", async function() {
+	await open({data: simData()});
+	await openEdit("Joe Sim");
+	assert.strictEqual(await page.eval("document.querySelector(" + JSON.stringify(row("phoneNumbers", 1) + " input") + ").disabled"), false);
+	await page.fill("[id$=_nameInput]", "Joe Bloggs");
+	await page.fill(row("phoneNumbers", 1) + " input", "0687654321");
+	await save();
+	var saves = await simCalls("saveContact");
+	assert.strictEqual(saves.length, 1);
+	assert.strictEqual(saves[0].contact._id, "c-joe");
+	assert.strictEqual(saves[0].contact.name.familyName, "Bloggs");
+	assert.deepStrictEqual(saves[0].contact.phoneNumbers.map(function(p) { return p.value; }), ["0687654321"]);
+	assert.strictEqual((await record("c-joe")).name.familyName, "Bloggs");
+	var merges = await lunaCalls("com.palm.db/merge");
+	merges.forEach(function(c) {
+		(c.params.objects || []).forEach(function(o) { assert.notStrictEqual(o._id, "c-joe", "the app merged the SIM contact itself"); });
+	});
+});
+
+t.test("sim: what the SIM cannot hold goes to a new contact linked to the person", async function() {
+	await open({data: simData()});
+	await openEdit("Joe Sim");
+	await page.fill("[id$=_nicknameInput]", "Joey");
+	await page.fill(newRow("emails") + " input", "joe@example.com");
+	await save();
+	assert.deepStrictEqual(await simCalls("saveContact"), [], "the SIM is not written");
+	var person = await record("p-joe");
+	assert.strictEqual(person.contactIds.length, 2);
+	var other = await record(person.contactIds.filter(function(inId) { return inId !== "c-joe"; })[0]);
+	assert.strictEqual(other._kind, "com.palm.contact.palmprofile:1");
+	assert.strictEqual(other.nickname, "Joey");
+	assert.deepStrictEqual(other.emails.map(function(e) { return e.value; }), ["joe@example.com"]);
+});
+
+t.test("sim: a SIM that refuses the write says why, and nothing is saved", async function() {
+	await open({data: simData(), simError: {errorCode: 6, errorText: "Error saving to sim: Name is to long. Max is 14 characters"}});
+	await openEdit("Joe Sim");
+	await page.fill("[id$=_nameInput]", "Joseph Bartholomew Sim");
+	await save();
+	var banners = await page.eval("__MOCK__.calls.filter(function(c){return c.url==='addBannerMessage';}).map(function(c){return c.params;})");
+	assert.deepStrictEqual(banners, ["The name is too long for the SIM"]);
+	assert.strictEqual((await record("c-joe")).name.givenName, "Joe");
+	assert.ok(await visible("[id$=_editContact_doneBtn]"), "still editing");
+	// The refusal is logged, and expected here
+	assert.deepStrictEqual(page.errors, ["console.error: saveEdit failed: 6 Error saving to sim: Name is to long. Max is 14 characters"]);
+	page.errors.length = 0;
+});
+
+t.test("sim: a linked contact off the SIM takes the name; the SIM's own number is saved on the SIM", async function() {
+	await open({data: simData()});
+	await openEdit("Mary Ann Smith-Jones");
+	await page.fill("[id$=_nicknameInput]", "Mae");
+	await save();
+	assert.strictEqual((await record("c-mary")).nickname, "Mae");
+	assert.deepStrictEqual(await simCalls("saveContact"), []);
+});
+
+t.test("sim: deleting a SIM contact deletes it from the SIM", async function() {
+	await open({data: simData()});
+	await openEdit("Joe Sim");
+	var dialog = await tapDelete();
+	assert.strictEqual(dialog.ok, "Delete");
+	await page.tap("[id$=_deleteConfirm] [id$=_okBtn]");
+	await waitForMainCard();
+	assert.deepStrictEqual(await simCalls("deleteContact"), [{contact: {_id: "c-joe"}}]);
+	assert.deepStrictEqual(await dbDeletes(), [], "the app deleted the SIM contact itself");
+	assert.strictEqual(await record("c-joe"), null);
+
+	// A person of a SIM contact and another: both go, the SIM one through the SIM
+	await openEdit("Mary Ann Smith-Jones");
+	await tapDelete();
+	await page.tap("[id$=_deleteConfirm] [id$=_okBtn]");
+	await waitForMainCard();
+	assert.deepStrictEqual(await simCalls("deleteContact"), [{contact: {_id: "c-joe"}}, {contact: {_id: "c-mary-sim"}}]);
+	assert.deepStrictEqual(await dbDeletes(), [["c-mary"]]);
+});
+
+t.test("sim: delete this profile deletes a SIM profile from the SIM", async function() {
+	await open({data: simData()});
+	await tapPerson("Mary Ann Smith-Jones");
+	await openProfiles(2);
+	await tapProfile("SIM");
+	await page.tap("[id$=_removeProfileBtn]");
+	await page.waitFor("__MOCK__.db.byId('p-mary').contactIds.length === 1");
+	assert.deepStrictEqual(await simCalls("deleteContact"), [{contact: {_id: "c-mary-sim"}}]);
+	assert.deepStrictEqual(await dbDeletes(), []);
+	assert.deepStrictEqual((await record("p-mary")).contactIds, ["c-mary"]);
 });
 
 t.test("delete: a new contact has no Delete", async function() {

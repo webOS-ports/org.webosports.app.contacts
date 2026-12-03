@@ -1,6 +1,10 @@
 // saveEdit.js - carries out what contactEdit.plan() decided - LuneOS Contacts app
 //
 // The steps, each after the one before succeeded:
+//   - a changed SIM contact is written to the SIM first, through
+//     com.palm.service.contacts.sim/saveContact, so that a SIM that refuses
+//     it (name too long, SIM gone, ...) leaves everything else unsaved;
+//     the service stores the contact as the SIM then has it;
 //   - a new person: the linker's saveNewPersonAndContacts, with the
 //     favourite flag on the person;
 //   - else: a new contact (the person's contacts may all be read-only) is
@@ -24,7 +28,7 @@ function noop() {}
 /**
 	inState and inPlan are contactEdit's. inDone(personId, error) is
 	called once: personId is the saved person, error is the failed call's
-	{errorCode, errorText}.
+	{errorCode, errorText}, with sim: true when the SIM refused the write.
 */
 function run(inState, inPlan, inDone) {
     var steps = [], personId = inState.personId;
@@ -68,6 +72,15 @@ function run(inState, inPlan, inDone) {
     }
 
     var newContactId = null, primaryId = inPlan.makePrimary;
+    inPlan.updates.filter(function (inU) { return inU.sim; }).forEach(function (inU) {
+        steps.push(function () {
+            var contact = JSON.parse(JSON.stringify(inU.fields));
+            contact._id = inU._id;
+            services.call(services.SIM, "saveContact", {contact: contact}, next, function (inError) {
+                fail(Object.assign({sim: true}, inError || {}));
+            });
+        });
+    });
     if (inPlan.create) {
         var linkedPersonId = null;
         steps.push(function () {
@@ -98,7 +111,7 @@ function run(inState, inPlan, inDone) {
             }, fail);
         });
     }
-    var updates = inPlan.updates.slice();
+    var updates = inPlan.updates.filter(function (inU) { return !inU.sim; });
     if (primaryId === "new") {
         // Nothing else may change a contact, and the linker rebuilds the
         // person only when one does: touch the new primary.
@@ -147,7 +160,9 @@ function addToPerson(inPerson, inTemplate, inDone) {
 	Deletes a person as accountRules.deletePlan says: its writable contacts
 	through db8 (the linker then drops them from the person, and the person
 	once it has none), or, for a person without contacts, the person itself
-	through the linker, since the app may not delete persons.
+	through the linker, since the app may not delete persons. SIM contacts
+	(the plan's simIds) are deleted from the SIM, one at a time, through
+	com.palm.service.contacts.sim, which then deletes them from db8.
 	inDone(error) with error null on success.
 */
 function deletePerson(inPersonId, inPlan, inDone) {
@@ -158,11 +173,21 @@ function deletePerson(inPersonId, inPlan, inDone) {
     };
     if (inPlan.action === "orphan") {
         services.call(services.LINKER, "deleteOrphanedPerson", {personId: inPersonId}, function () { inDone(null); }, fail);
-    } else if (inPlan.ids.length) {
-        services.call(services.DB, "del", {ids: inPlan.ids}, function () { inDone(null); }, fail);
-    } else {
-        inDone(null);
+        return;
     }
+    var simIds = (inPlan.simIds || []).slice();
+    var dbIds = inPlan.ids.filter(function (inId) { return simIds.indexOf(inId) < 0; });
+    var next = function () {
+        var id = simIds.shift();
+        if (id) {
+            services.call(services.SIM, "deleteContact", {contact: {_id: id}}, next, fail);
+        } else if (dbIds.length) {
+            services.call(services.DB, "del", {ids: dbIds}, function () { inDone(null); }, fail);
+        } else {
+            inDone(null);
+        }
+    };
+    next();
 }
 
 module.exports = {run: run, addToPerson: addToPerson, deletePerson: deletePerson};

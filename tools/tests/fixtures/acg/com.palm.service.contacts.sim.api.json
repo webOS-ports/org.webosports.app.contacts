@@ -1,0 +1,16 @@
+{
+	"contactssimservice.operation": [
+		"com.palm.service.contacts.sim/onCreate",
+		"com.palm.service.contacts.sim/onEnabled",
+		"com.palm.service.contacts.sim/onDelete",
+		"com.palm.service.contacts.sim/sync",
+		"com.palm.service.contacts.sim/nameAndNumberLengthQuery",
+		"com.palm.service.contacts.sim/updateAllSimContacts",
+		"com.palm.service.contacts.sim/simStatusChanged",
+		"com.palm.service.contacts.sim/addContact",
+		"com.palm.service.contacts.sim/saveContact",
+		"com.palm.service.contacts.sim/deleteContact",
+		"com.palm.service.contacts.sim/isSimInserted",
+		"com.palm.service.contacts.sim/getSimInfo"
+	]
+}

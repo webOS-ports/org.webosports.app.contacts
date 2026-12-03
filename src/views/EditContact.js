@@ -579,8 +579,8 @@ module.exports = kind({
 		saveEdit.run(state, plan, this.bindSafely(function (inPersonId, inError) {
 			this.saving = false;
 			if (inError) {
-				services.banner($L("Could not save the contact") +
-					(inError.errorCode !== undefined ? " (" + inError.errorCode + ")" : ""));
+				services.banner((inError.sim && simMessage(inError.errorCode)) || ($L("Could not save the contact") +
+					(inError.errorCode !== undefined ? " (" + inError.errorCode + ")" : "")));
 				return;
 			}
 			this.state = null;
@@ -589,6 +589,23 @@ module.exports = kind({
 		return true;
 	}
 });
+
+/**
+	What a SIM that refused a write says, by com.palm.service.contacts.sim's
+	errorCode; "" for the others, which get the general message.
+*/
+function simMessage(inCode) {
+	switch (inCode) {
+	case 2: return $L("The SIM is not ready");
+	case 6: return $L("The name is too long for the SIM");
+	case 7: return $L("The number is too long for the SIM");
+	case 8: return $L("The name and the number are too long for the SIM");
+	case 12: return $L("This contact is on another SIM");
+	case 13: return $L("The SIM is full");
+	case 18: return $L("The SIM cannot store this number");
+	default: return "";
+	}
+}
 
 //* True when a new contact holds nothing worth saving.
 function isEmptyContact(inContact) {
