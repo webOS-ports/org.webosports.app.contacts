@@ -25,6 +25,10 @@
 	  - com.palm.service.contacts: sortKey upkeep when the list order pref
 	    changes (sortOrderChanged), and the vCard methods, answered from
 	    config.vcards.
+	  - com.palm.service.contacts.sim: saveContact and deleteContact of a
+	    SIM contact, as the SIM service answers: the SIM keeps the name and
+	    the first number. config.simError {errorCode, errorText} makes them
+	    fail, as a SIM that refuses the write.
 	  - com.palm.service.accounts/listAccounts, com.palm.applicationManager
 	    open/launch, com.webos.service.activitymanager/create: recorded and
 	    answered.
@@ -622,6 +626,31 @@
 			return ok({});
 		},
 
+		"luna://com.palm.service.contacts.sim/saveContact": function(inParams) {
+			var c = simContact(inParams);
+			if (!c || c.error) {
+				return c ? c.error : fail(17, "You must specify a contact object to save!");
+			}
+			var patch = {_id: c._id};
+			if (inParams.contact.name) {
+				patch.name = clone(inParams.contact.name);
+			}
+			if (inParams.contact.phoneNumbers) {
+				patch.phoneNumbers = clone(inParams.contact.phoneNumbers).slice(0, 1);
+			}
+			db.store(Object.assign(clone(c), patch));
+			linker.relink([c._id]);
+			fireWatches([c._kind, "com.palm.person:1"]);
+			return ok({success: true, errorCode: 0, message: "Saved contact successfully"});
+		},
+		"luna://com.palm.service.contacts.sim/deleteContact": function(inParams) {
+			var c = simContact(inParams);
+			if (!c || c.error) {
+				return c ? c.error : fail(17, "You must specify a contact object to delete!");
+			}
+			return services["luna://com.palm.db/del"]({ids: [c._id]});
+		},
+
 		"luna://com.palm.service.contacts/favoritePerson": function(inParams) {
 			return setFavorite(inParams.personId, true);
 		},
@@ -699,6 +728,18 @@
 		db.store(person);
 		fireWatches(["com.palm.person:1"]);
 		return ok({});
+	}
+
+	// The SIM contact a SIM service call is for; {error} when the SIM refuses.
+	function simContact(inParams) {
+		var id = inParams.contact && inParams.contact._id, c = id && db.byId(id);
+		if (!c || !isKindOf(c._kind, "com.palm.contact.sim:1")) {
+			return null;
+		}
+		if (config.simError) {
+			return {error: fail(config.simError.errorCode, config.simError.errorText)};
+		}
+		return c;
 	}
 
 	function write(inObjects, inMerge) {

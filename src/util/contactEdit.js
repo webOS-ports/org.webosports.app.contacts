@@ -18,6 +18,12 @@
 //     account is created for the changes and linked to the person, as the
 //     legacy ensureSelectedContactIsEditable did.
 //   - Only what changed is written; an untouched edit writes nothing.
+//   - A SIM phonebook contact (accountRules.isSim) holds a name and one
+//     number. It is the target only when no other linked contact may be
+//     changed. What it cannot hold (a second number, an email, a nickname,
+//     ...) goes to a new contact in the default account, linked to the
+//     person, so that nothing typed is lost. Its update is marked sim, for
+//     saveEdit to write it through the SIM service.
 //
 // Pure module: no Enyo, so it is unit tested under Node.
 
@@ -107,17 +113,16 @@ function build(inPerson, inContacts, inAccounts, inDefaultAccountId, inTemplate)
 			_id: inC._id,
 			accountId: inC.accountId,
 			readOnly: accountRules.isReadOnly(inC, inAccounts),
+			sim: accountRules.isSim(inC),
 			icon: accountRules.icon(inAccounts, inC.accountId),
 			accountName: accountRules.name(inAccounts, inC.accountId)
 		});
 	});
 	state.primaryId = contacts[0]._id;
-	for (var i = 0; i < state.contacts.length; i++) {
-		if (!state.contacts[i].readOnly) {
-			state.targetId = state.contacts[i]._id;
-			break;
-		}
-	}
+	// The first contact that may be changed, one off the SIM before one on it.
+	var changeable = state.contacts.filter(function(inC) { return !inC.readOnly; });
+	var target = changeable.filter(function(inC) { return !inC.sim; })[0] || changeable[0];
+	state.targetId = target ? target._id : null;
 	// What the person shows: the primary's values, else the first contact
 	// that has one (the linker's rule).
 	state.single = singleOf(merged(contacts));
@@ -405,9 +410,63 @@ function plan(inState, inContacts, inEdited) {
 			}
 		});
 	}
+	result.updates.forEach(function(inU) {
+		if (accountRules.isSim(byId[inU._id])) {
+			inU.sim = true;
+			fitSim(inU.fields, byId[inU._id], ensureNew, inEdited.single);
+		}
+	});
 	result.create = newContact;
 	result.updates = result.updates.filter(function(inU) { return Object.keys(inU.fields).length; });
 	return result;
+}
+
+/**
+	Keeps in the update of SIM contact inContact only what the SIM holds,
+	its name and its first number, and only when that changed; the rest
+	goes to the new contact (ensureNew()), which then also gets the
+	person's name.
+*/
+function fitSim(ioFields, inContact, ensureNew, inSingle) {
+	var moved = {};
+	Object.keys(ioFields).forEach(function(inK) {
+		var v = ioFields[inK];
+		if (inK === "name") {
+			return;
+		}
+		if (inK === "phoneNumbers") {
+			if (v.length > 1) {
+				moved.phoneNumbers = v.slice(1).map(function(inE) { return visible("phoneNumbers", inE); });
+				ioFields.phoneNumbers = v.slice(0, 1);
+			}
+			if (sameList("phoneNumbers", entriesOf(inContact, "phoneNumbers"), ioFields.phoneNumbers)) {
+				delete ioFields.phoneNumbers;
+			}
+			return;
+		}
+		delete ioFields[inK];
+		var empty = Array.isArray(v) ? !v.length : !str(v).trim();
+		if (!empty) {
+			moved[inK] = Array.isArray(v) ? v.map(function(inE) { return clone(inE); }) : v;
+		}
+	});
+	if (!Object.keys(moved).length) {
+		return;
+	}
+	var nc = ensureNew();
+	if (!nc.name) {
+		applySingle(nc, inSingle, ["name"]);
+	}
+	Object.keys(moved).forEach(function(inK) {
+		var v = moved[inK];
+		if (Array.isArray(v) && Array.isArray(nc[inK])) {
+			nc[inK] = nc[inK].concat(v);
+		} else if (inK === "note" && nc.note) {
+			nc.note = nc.note + "\n\n" + v;
+		} else {
+			nc[inK] = v;
+		}
+	});
 }
 
 function hasPhotos(inContact) {

@@ -20,6 +20,7 @@ var
     i18n = require('../i18n'),
     presence = require('../data/presence'),
     profiles = require('../util/profiles'),
+    accountRules = require('../util/accountRules'),
     accounts = require('../data/accounts'),
     persons = require('../data/persons'),
     links = require('../data/links'),
@@ -331,7 +332,7 @@ module.exports = kind({
                     return;   // a single profile: nothing to do, as before
                 }
                 var row = profiles.rows([contact], accounts.list)[0];
-                this.profileAction = {personId: person._id, contactId: contact._id};
+                this.profileAction = {personId: person._id, contactId: contact._id, sim: accountRules.isSim(contact)};
                 this.$.profileTitle.set("content", row.name + (row.accountName ? " (" + row.accountName + ")" : ""));
                 this.$.primaryBtn.set("showing", can.primary);
                 this.$.removeProfileBtn.set("showing", can.remove);
@@ -372,7 +373,7 @@ module.exports = kind({
     removeProfileTap: function () {
         var a = this.takeProfileAction();
         if (a) {
-            links.remove(a.contactId, this.bindSafely("profileDone"));
+            links.remove(a.contactId, this.bindSafely("profileDone"), a.sim);
         }
         return true;
     },
