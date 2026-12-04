@@ -55,10 +55,17 @@ function makePrimary(inPersonId, inContactId, inDone) {
     }, f.fail);
 }
 
-//* Deletes one contact; the linker takes it out of its person.
-function remove(inContactId, inDone) {
+/**
+	Deletes one contact; the linker takes it out of its person. A SIM
+	contact (inSim) is deleted from the SIM, by the SIM service.
+*/
+function remove(inContactId, inDone, inSim) {
     var f = finish(inDone, "remove");
-    services.call(services.DB, "del", {ids: [inContactId]}, f.ok, f.fail);
+    if (inSim) {
+        services.call(services.SIM, "deleteContact", {contact: {_id: inContactId}}, f.ok, f.fail);
+    } else {
+        services.call(services.DB, "del", {ids: [inContactId]}, f.ok, f.fail);
+    }
 }
 
 module.exports = {unlink: unlink, link: link, makePrimary: makePrimary, remove: remove};

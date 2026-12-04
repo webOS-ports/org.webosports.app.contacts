@@ -4,7 +4,11 @@
 // The rules are the legacy contactsui AccountList's: a contact is read-only
 // when its account's CONTACTS provider says readOnlyData, when it is a SIM
 // service-dialling ("sdn") entry, and, for editing, when its account is
-// gone, is the SIM, or the contact is a libpurple buddy.
+// gone or the contact is a libpurple buddy.
+//
+// A SIM phonebook ("adn") contact may be changed and deleted, but through
+// com.palm.service.contacts.sim, which writes the SIM: see isSim. New
+// contacts are never made on the SIM.
 //
 // Pure module: no Enyo, so it is unit tested under Node.
 
@@ -34,6 +38,28 @@ function byId(inAccounts, inId) {
 	return null;
 }
 
+/**
+	True for a contact of the SIM's phonebook: it holds a name and one
+	number, and is saved and deleted through com.palm.service.contacts.sim.
+*/
+function isSim(inContact) {
+	return !!inContact && /^com\.palm\.contact\.sim:/.test(inContact._kind || "");
+}
+
+//* The ids of the SIM accounts, one per SIM that has been in the phone.
+function simAccountIds(inAccounts) {
+	return (inAccounts || []).filter(function (inAccount) {
+		return inAccount.templateId === "com.palm.sim";
+	}).map(function (inAccount) { return inAccount._id; });
+}
+
+//* True when one of a person's contacts is in inSimIds ({contactId: true}).
+function onSim(inPerson, inSimIds) {
+	return ((inPerson && inPerson.contactIds) || []).some(function (inId) {
+		return Object.prototype.hasOwnProperty.call(inSimIds || {}, inId);
+	});
+}
+
 //* True when the app must not change or delete this contact.
 function isReadOnly(inContact, inAccounts) {
 	if (!inContact) {
@@ -46,7 +72,7 @@ function isReadOnly(inContact, inAccounts) {
 		return true;
 	}
 	var account = byId(inAccounts, inContact.accountId);
-	if (!account || account.templateId === "com.palm.sim") {
+	if (!account) {
 		return true;
 	}
 	var provider = contactsProvider(account);
@@ -181,6 +207,8 @@ function syncActivity(inAccount) {
 		{action: "none", ids: [], readOnlyName} nothing may be deleted
 		{action: "orphan", ids: []}      no contacts left: the linker deletes the person
 	readOnlyName is the account of the first read-only contact ("" if gone).
+	simIds are the ids of ids that are SIM contacts (isSim), deleted
+	through the SIM service; there only when there are some.
 */
 function deletePlan(inContacts, inAccounts) {
 	var contacts = (inContacts || []).filter(function(inC) { return inC && inC._id; }), ids = [], readOnly = [];
@@ -194,14 +222,20 @@ function deletePlan(inContacts, inAccounts) {
 	if (!contacts.length) {
 		return {action: "orphan", ids: []};
 	}
-	if (!readOnly.length) {
-		return {action: "all", ids: ids};
+	var out = readOnly.length ? {action: ids.length ? "others" : "none", ids: ids,
+		readOnlyName: name(inAccounts, readOnly[0].accountId)} : {action: "all", ids: ids};
+	var simIds = contacts.filter(function(inC) { return ids.indexOf(inC._id) >= 0 && isSim(inC); }).map(function(inC) {
+		return inC._id;
+	});
+	if (simIds.length) {
+		out.simIds = simIds;
 	}
-	return {action: ids.length ? "others" : "none", ids: ids, readOnlyName: name(inAccounts, readOnly[0].accountId)};
+	return out;
 }
 
 module.exports = {
-	contactsProvider: contactsProvider, contactKind: contactKind, byId: byId, isReadOnly: isReadOnly,
+	contactsProvider: contactsProvider, contactKind: contactKind, byId: byId, isReadOnly: isReadOnly, isSim: isSim,
+	simAccountIds: simAccountIds, onSim: onSim,
 	writableAccounts: writableAccounts, defaultAccount: defaultAccount, icon: icon, name: name,
 	providersFor: providersFor, contactsAccounts: contactsAccounts, firstLaunchAccounts: firstLaunchAccounts, syncActivity: syncActivity,
 	deletePlan: deletePlan

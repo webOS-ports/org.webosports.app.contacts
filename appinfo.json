@@ -9,5 +9,5 @@
     "uiRevision": 2,
     "trustLevel": "trusted",
     "keywords": ["Addresses", "People", "person"],
-    "requiredPermissions": ["accountsservice.management", "accountsservice.operation", "application.launcher", "appmanager.management", "activity.operation", "contactslinkerservice.operation", "contactsservice.operation", "database.management", "database.operation", "settings.query", "tempdatabase.management", "tempdatabase.operation"]
+    "requiredPermissions": ["accountsservice.management", "accountsservice.operation", "application.launcher", "appmanager.management", "activity.operation", "contactslinkerservice.operation", "contactsservice.operation", "contactssimservice.operation", "database.management", "database.operation", "settings.query", "tempdatabase.management", "tempdatabase.operation"]
 }

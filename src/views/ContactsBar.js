@@ -11,6 +11,7 @@ var
     Scroller = require('enyo/Scroller'),
     AllPersonCollection = require('../data/AllPersonCollection'),
     presence = require('../data/presence'),
+    sim = require('../data/sim'),
     accounts = require('../data/accounts'),
     gal = require('../data/gal'),
     galRules = require('../util/gal'),
@@ -48,7 +49,9 @@ module.exports = kind({
                     onActivate: "paneChange",
                     components: [
                         { name: "0", content: $L("All"), favorites: false, active: true },
-                        { name: "1", content: $L("Favorites"), favorites: true }
+                        { name: "1", content: $L("Favorites"), favorites: true },
+                        // Only with a SIM account: the persons with a contact on a SIM.
+                        { name: "2", content: $L("SIM"), sim: true, showing: false }
                     ]
                 }
             ]
@@ -86,9 +89,12 @@ module.exports = kind({
 
     paneChange: function (inSender, inEvent) {
         if (inEvent.originator.getActive()) {
-            this.$.allContactsList.collection.set('favorites', inEvent.originator.favorites);
+            var collection = this.$.allContactsList.collection, onSim = !!inEvent.originator.sim;
+            collection.set('sim', onSim);
+            collection.set('favorites', !!inEvent.originator.favorites);
             this.$.addFavoriteBtn.set("showing", !!inEvent.originator.favorites);
-            this.$.addContactBtn.set("showing", !inEvent.originator.favorites);
+            // New contacts never go to the SIM: no Add Contact on its tab.
+            this.$.addContactBtn.set("showing", !inEvent.originator.favorites && !onSim);
             // Favorites draws big pictures and no letters (contacts.css .favorites).
             this.$.allContactsList.addRemoveClass("favorites", !!inEvent.originator.favorites);
             // and has no search, as the legacy Favorites
@@ -111,6 +117,8 @@ module.exports = kind({
             collection.on(inEvent, this.updateMessage, this);
         }, this);
         presence.onChange(this.bindSafely("presenceChanged"));
+        sim.onChange(this.bindSafely("simChanged"));
+        this.simChanged();
         accounts.onChange(this.bindSafely("resetGal"));
     },
 
@@ -129,6 +137,7 @@ module.exports = kind({
         this.$.galSpinner.set("showing", false);
         this.$.galSearchBtn.set("disabled", false);
         this.$.galBox.set("showing", !!(this.searchText || "").trim() && !this.$.allContactsList.collection.favorites &&
+            !this.$.allContactsList.collection.sim &&
             gal.available());
         this.layoutGal();
     },
@@ -181,6 +190,23 @@ module.exports = kind({
         return true;
     },
 
+    // The SIM's contacts changed, or the SIM accounts: the tab shows only
+    // with a SIM account, and the rows' badges and the SIM tab follow.
+    simChanged: function () {
+        var collection = this.$.allContactsList.collection;
+        this.$[2].set("showing", sim.available());
+        if (collection.sim && !sim.available()) {
+            this.$[0].setActive(true);
+            return;
+        }
+        if (collection.sim) {
+            collection.refilter();
+            this.updateMessage();
+        } else if (this.$.allContactsList.hasNode()) {
+            this.$.allContactsList.refresh();
+        }
+    },
+
     // The rows show IM status: draw them again when it changes.
     presenceChanged: function () {
         if (this.$.allContactsList.hasNode()) {
@@ -201,6 +227,8 @@ module.exports = kind({
                 message = $L("No search results found");
             } else if (collection.favorites) {
                 message = $L("No favorites yet");
+            } else if (collection.sim) {
+                message = $L("No contacts on the SIM");
             } else {
                 message = $L("No contacts yet. Tap + to add one.");
             }
@@ -245,6 +273,7 @@ module.exports = kind({
         this.$.inputSearchStretch.blur();
 
         this.$[0].setActive(true);   // tab
+        this.$.allContactsList.collection.set('sim', false);
         this.$.allContactsList.collection.set('favorites', false);
     },
     
@@ -253,6 +282,7 @@ module.exports = kind({
         this.$.inputSearchStretch.blur();
 
         this.$[0].setActive(true);   // tab
+        this.$.allContactsList.collection.set('sim', false);
         this.$.allContactsList.collection.set('favorites', false);
     }
     

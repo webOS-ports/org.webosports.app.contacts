@@ -133,6 +133,33 @@ t.test("accountRules: read-only contacts", function() {
 	assert.strictEqual(accountRules.isReadOnly({accountId: PALM, _kind: "com.palm.contact.libpurple:1"}, ACCOUNTS), true, "libpurple");
 	assert.strictEqual(accountRules.isReadOnly(null, ACCOUNTS), true);
 });
+t.test("accountRules: a SIM phonebook contact may be changed, a service number not, and the SIM takes no new ones", function() {
+	var adn = {_id: "s1", _kind: "com.palm.contact.sim:1", accountId: "++HoXVohVCoSQNS7", simEntryType: "adn"};
+	assert.strictEqual(accountRules.isReadOnly(adn, ACCOUNTS), false);
+	assert.strictEqual(accountRules.isSim(adn), true);
+	assert.strictEqual(accountRules.isSim(contact("c-sim")), true);
+	assert.strictEqual(accountRules.isSim(contact("c-mary")), false);
+	assert.strictEqual(accountRules.isSim(null), false);
+	assert.strictEqual(accountRules.isReadOnly(contact("c-sim"), ACCOUNTS), true);
+	assert.ok(accountRules.writableAccounts(ACCOUNTS).every(function(inA) { return inA.templateId !== "com.palm.sim"; }));
+	// Deleting: the SIM ones are named, for the SIM service
+	assert.deepStrictEqual(accountRules.deletePlan([adn, contact("c-mary")], ACCOUNTS),
+		{action: "all", ids: ["s1", "c-mary"], simIds: ["s1"]});
+	assert.deepStrictEqual(accountRules.deletePlan([adn, contact("c-sim")], ACCOUNTS),
+		{action: "others", ids: ["s1"], readOnlyName: "SIM", simIds: ["s1"]});
+});
+t.test("accountRules: the SIM accounts, and whether a person has a contact on one", function() {
+	assert.deepStrictEqual(accountRules.simAccountIds(ACCOUNTS), ["++HoXVohVCoSQNS7"]);
+	assert.deepStrictEqual(accountRules.simAccountIds([]), []);
+	assert.deepStrictEqual(accountRules.simAccountIds(undefined), []);
+	var ids = {"c-sim": true, "s1": true};
+	assert.strictEqual(accountRules.onSim({contactIds: ["c-mary", "s1"]}, ids), true);
+	assert.strictEqual(accountRules.onSim({contactIds: ["c-mary"]}, ids), false);
+	assert.strictEqual(accountRules.onSim({contactIds: ["toString"]}, ids), false, "only the ids' own keys");
+	assert.strictEqual(accountRules.onSim({}, ids), false);
+	assert.strictEqual(accountRules.onSim(null, ids), false);
+	assert.strictEqual(accountRules.onSim({contactIds: ["s1"]}, undefined), false);
+});
 t.test("accountRules: accounts new contacts can go to", function() {
 	var w = accountRules.writableAccounts(ACCOUNTS).map(function(inA) { return inA.templateId; }).sort();
 	assert.deepStrictEqual(w, ["com.palm.google", "com.palm.palmprofile"]);
@@ -553,6 +580,80 @@ t.test("contactEdit: a single change to a non-primary target makes it primary, w
 	assert.strictEqual(p.updates[0].fields.birthday, "1981-03-14");
 	assert.ok(p.updates[0].fields.name, "takes the shown name too");
 });
+// A SIM phonebook contact, and a person of it (and of other contacts).
+var SIM_ACCOUNT = "++HoXVohVCoSQNS7";
+function simContact(inId, inGiven, inNumber) {
+	return {_id: inId, _kind: "com.palm.contact.sim:1", accountId: SIM_ACCOUNT, simEntryType: "adn", simIndex: 3,
+		name: {givenName: inGiven, familyName: "", middleName: "", honorificPrefix: "", honorificSuffix: ""},
+		phoneNumbers: inNumber ? [{value: inNumber, type: "type_sim"}] : []};
+}
+function simPerson(inContacts) {
+	return {_id: "p-simx", favorite: false, contactIds: inContacts.map(function(inC) { return inC._id; })};
+}
+
+t.test("contactEdit: a SIM contact takes its name and one number, through the SIM service", function() {
+	var cs = [simContact("c-adn", "Joe", "0612345678")];
+	var state = contactEdit.build(simPerson(cs), cs, ACCOUNTS, PALM);
+	assert.strictEqual(state.targetId, "c-adn");
+	assert.deepStrictEqual(state.contacts.map(function(inC) { return [inC.readOnly, inC.sim]; }), [[false, true]]);
+	var e = untouched(state);
+	e.single.name.familyName = "Bloggs";
+	e.lists.phoneNumbers[0].entry.value = "0687654321";
+	var p = contactEdit.plan(state, cs, e);
+	assert.deepStrictEqual(p.updates, [{_id: "c-adn", sim: true, fields: {
+		name: {honorificPrefix: "", givenName: "Joe", middleName: "", familyName: "Bloggs", honorificSuffix: ""},
+		phoneNumbers: [{value: "0687654321", type: "type_sim"}]}}]);
+	assert.strictEqual(p.create, null);
+	assert.strictEqual(p.makePrimary, null);
+});
+t.test("contactEdit: what a SIM contact cannot hold goes to a new linked contact", function() {
+	var cs = [simContact("c-adn", "Joe", "0612345678")];
+	var state = contactEdit.build(simPerson(cs), cs, ACCOUNTS, PALM);
+	var e = untouched(state);
+	e.single.nickname = "Joey";
+	e.lists.phoneNumbers.push({contactId: null, entry: {value: "020 555 0100", type: "type_work"}});
+	e.lists.emails.push({contactId: null, entry: {value: "joe@example.com", type: "type_home"}});
+	var p = contactEdit.plan(state, cs, e);
+	// The SIM keeps its one number and is not written
+	assert.deepStrictEqual(p.updates, []);
+	assert.strictEqual(p.create._kind, "com.palm.contact.palmprofile:1");
+	assert.strictEqual(p.create.accountId, PALM);
+	assert.strictEqual(p.create.name.givenName, "Joe");
+	assert.strictEqual(p.create.nickname, "Joey");
+	assert.deepStrictEqual(p.create.phoneNumbers, [{value: "020 555 0100", type: "type_work"}]);
+	assert.deepStrictEqual(p.create.emails, [{value: "joe@example.com", type: "type_home"}]);
+	assert.strictEqual(p.makePrimary, null);
+
+	// A SIM contact without a number takes the first new one; the rest go to the new contact
+	cs = [simContact("c-adn", "Joe", "")];
+	state = contactEdit.build(simPerson(cs), cs, ACCOUNTS, PALM);
+	e = untouched(state);
+	e.lists.phoneNumbers.push({contactId: null, entry: {value: "111", type: "type_mobile"}});
+	e.lists.phoneNumbers.push({contactId: null, entry: {value: "222", type: "type_home"}});
+	p = contactEdit.plan(state, cs, e);
+	assert.deepStrictEqual(p.updates, [{_id: "c-adn", sim: true, fields: {phoneNumbers: [{value: "111", type: "type_mobile"}]}}]);
+	assert.deepStrictEqual(p.create.phoneNumbers, [{value: "222", type: "type_home"}]);
+});
+t.test("contactEdit: a linked contact off the SIM is the target before the SIM one", function() {
+	var palm = contact("c-mary");
+	var cs = [simContact("c-adn", "Mary", "0612345678"), palm];
+	var state = contactEdit.build(simPerson(cs), cs, ACCOUNTS, PALM);
+	assert.strictEqual(state.primaryId, "c-adn");
+	assert.strictEqual(state.targetId, "c-mary");
+	var e = untouched(state);
+	e.single.nickname = "Mae";
+	var simRow = e.lists.phoneNumbers.filter(function(inR) { return inR.contactId === "c-adn"; })[0];
+	simRow.entry.value = "0600000000";
+	var p = contactEdit.plan(state, cs, e);
+	var sim = p.updates.filter(function(inU) { return inU._id === "c-adn"; })[0];
+	var mary = p.updates.filter(function(inU) { return inU._id === "c-mary"; })[0];
+	assert.deepStrictEqual(sim, {_id: "c-adn", sim: true, fields: {phoneNumbers: [{value: "0600000000", type: "type_sim"}]}});
+	assert.strictEqual(mary.sim, undefined);
+	assert.strictEqual(mary.fields.nickname, "Mae");
+	assert.strictEqual(p.makePrimary, "c-mary");
+	assert.strictEqual(p.create, null);
+});
+
 t.test("contactEdit: a new person from a template", function() {
 	var state = contactEdit.build(null, [], ACCOUNTS, GOOGLE, {name: {givenName: "Neo"}, phoneNumbers: [{value: "101", type: "type_work"}]});
 	assert.ok(state.isNew);
