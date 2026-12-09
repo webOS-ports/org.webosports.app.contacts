@@ -2,7 +2,9 @@ var
     kind = require('enyo/kind'),
     Image = require('enyo/Image'),
     Icon = require('onyx/Icon'),
-    presence = require('../data/presence');
+    presence = require('../data/presence'),
+    sim = require('../data/sim'),
+    $L = require('enyo/i18n').$L;
 
 
 module.exports = kind({
@@ -35,6 +37,10 @@ module.exports = kind({
             { name: "name", content: "", classes: "name" },
             // The best IM status of the person's addresses, as the legacy list.
             { name: "status", classes: "im-status flex-none", showing: false },
+            // A person with a contact on a SIM card.
+            { name: "simCell", classes: "sim-cell", showing: false, components: [
+                { classes: "sim-badge", content: $L("SIM") }
+            ]},
             { name: "favCell", classes: "favorite-cell", showing: false, components: [
                 { name: "favIcon", classes: "favorite", kind: Icon }
             ]}
@@ -47,10 +53,15 @@ module.exports = kind({
         this.inherited(arguments);
         this.updateDivider();
         this.updatePresence();
+        this.updateSim();
     },
     modelChanged: function () {
         this.updateDivider();
         this.updatePresence();
+        this.updateSim();
+    },
+    updateSim: function () {
+        this.$.simCell.set("showing", !!this.model && sim.has(this.model.attributes));
     },
     updatePresence: function () {
         var cls = this.model ? presence.personClass(this.model.attributes) : "";

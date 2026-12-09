@@ -7,7 +7,8 @@ var
     PersonModel = require('./PersonModel'),
     prefs = require('./prefs'),
     names = require('../util/names'),
-    search = require('../util/search');
+    search = require('../util/search'),
+    sim = require('./sim');
 
 
 /* For Enyo 2.4, we use the strategy of loading all records into
@@ -25,12 +26,16 @@ module.exports = kind({
         favorites: false,
         searchText: "",
         excludeId: "",   // a person left out (the one a picker links to)
-        nonFavorites: false   // only persons that are not favourites (Add Favorite)
+        nonFavorites: false,  // only persons that are not favourites (Add Favorite)
+        sim: false            // only persons with a contact on a SIM (the SIM tab)
     },
     dividers: null,
     filter: null,   // what the last refilter() selected by
 
     favoritesChanged: function () {
+        this.refilter.apply(this, arguments);
+    },
+    simChanged: function () {
         this.refilter.apply(this, arguments);
     },
     searchTextChanged: function () {
@@ -48,9 +53,9 @@ module.exports = kind({
     refilter: function () {
         // Favorites has no search field (as the legacy app), so it lists all
         // of them whatever All is searching for.
-        var favorites = this.favorites, nonFavorites = this.nonFavorites, excludeId = this.excludeId,
+        var favorites = this.favorites, simOnly = this.sim, nonFavorites = this.nonFavorites, excludeId = this.excludeId,
             searchText = favorites ? "" : this.searchText || "",
-            filter = JSON.stringify([favorites, nonFavorites, excludeId, searchText]),
+            filter = JSON.stringify([favorites, simOnly, nonFavorites, excludeId, searchText]),
             filterChanged = filter !== this.filter;
         this.filter = filter;
         if (!this.globalPersonCollection) {
@@ -59,6 +64,9 @@ module.exports = kind({
         }
         var found = this.globalPersonCollection.filter(function (item) {
             if (favorites && !item.get("favorite")) {
+                return false;
+            }
+            if (simOnly && !sim.has(item.attributes)) {
                 return false;
             }
             if (nonFavorites && item.get("favorite")) {

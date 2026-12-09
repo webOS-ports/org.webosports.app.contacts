@@ -158,12 +158,14 @@ t.test("list: a change made elsewhere shows", async function() {
 });
 
 // The fixture with inCount more persons, enough to scroll a phone's list.
-function manyPersons(inCount) {
+// With inOnSim their contacts are on the SIM, so the SIM tab scrolls too.
+function manyPersons(inCount, inOnSim) {
 	var d = data(), base = d.contacts.filter(function(c) { return c._id === "c-oscar"; })[0];
 	for (var i = 0; i < inCount; i++) {
 		var id = "gen-" + (i < 10 ? "0" : "") + i;
-		d.contacts.push({_id: "c-" + id, _kind: base._kind, accountId: base.accountId,
-			name: {givenName: "Extra", familyName: "Person " + id}});
+		d.contacts.push(inOnSim ? {_id: "c-" + id, _kind: "com.palm.contact.sim:1", accountId: SIM_ACCT, simEntryType: "adn",
+			simIndex: 10 + i, name: {givenName: "Extra", familyName: "Person " + id}} : {_id: "c-" + id, _kind: base._kind,
+			accountId: base.accountId, name: {givenName: "Extra", familyName: "Person " + id}});
 		d.persons.push({_id: "p-" + id, favorite: false, contactIds: ["c-" + id]});
 	}
 	return d;
@@ -210,7 +212,7 @@ t.test("list: a change made elsewhere keeps the scroll position", async function
 
 // A new search or the other tab starts at the top, as the legacy list.
 t.test("list: a new search and the other tab start at the top", async function() {
-	await open({data: manyPersons(60), width: 320, height: 480});
+	await open({data: manyPersons(60, true), width: 320, height: 480});
 	await waitForList();
 	await scrollListTo(1500);
 	await page.fill("[id$=_inputSearchStretch_input]", "Extra");
@@ -219,6 +221,16 @@ t.test("list: a new search and the other tab start at the top", async function()
 	await scrollListTo(1500);
 	await page.tapText("[id$=_contactsBar_tabs] *", "Favorites");
 	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 2");
+	await waitForListTop();
+	// From the All tab to the SIM tab, both longer than the screen.
+	await page.tapText("[id$=_contactsBar_tabs] *", "All");
+	await page.fill("[id$=_inputSearchStretch_input]", "");
+	await page.waitFor("contactsApp.view.$.contactsBar.$.allContactsList.collection.length > 60");
+	await waitForListTop();
+	await scrollListTo(1500);
+	await page.tapText("[id$=_contactsBar_tabs] *", "SIM");
+	await page.waitFor("(function(){var c=contactsApp.view.$.contactsBar.$.allContactsList.collection;" +
+		"return c.length > 60 && c.length < contactsApp.view.globalPersonCollection.length;})()");
 	await waitForListTop();
 });
 
@@ -1180,6 +1192,117 @@ t.test("sim: delete this profile deletes a SIM profile from the SIM", async func
 	assert.deepStrictEqual((await record("p-mary")).contactIds, ["c-mary"]);
 });
 
+// The names of the listed rows that show the SIM badge.
+function simBadgeNames() {
+	return page.eval("Array.prototype.filter.call(document.querySelectorAll('[id*=_allContactsList] .contacts-item'), " +
+		"function(e){var b=e.querySelector('.sim-badge');return b && b.getBoundingClientRect().width>0;})" +
+		".map(function(e){return e.querySelector('.name').textContent;})");
+}
+function waitForSimBadges(inCount) {
+	return page.waitFor("Array.prototype.filter.call(document.querySelectorAll('[id*=_allContactsList] .sim-badge'), " +
+		"function(b){return b.getBoundingClientRect().width>0;}).length === " + inCount);
+}
+
+t.test("sim: a person with a contact on the SIM has a SIM badge in the list", async function() {
+	await open({data: simData()});
+	await waitForList();
+	await scrollToPerson("Joe");
+	await waitForSimBadges(3);
+	var badged = await simBadgeNames();
+	assert.deepStrictEqual(badged.slice().sort(), ["Dr. Mary Ann Smith-Jones, PhD", "Joe Sim", "Voicemail"]);
+	assert.strictEqual(await page.eval("document.querySelector('[id*=_allContactsList] .sim-badge').textContent"), "SIM");
+});
+
+t.test("sim: the SIM tab lists only persons with a contact on the SIM, and adds none", async function() {
+	await open({data: simData()});
+	await waitForList();
+	assert.strictEqual(await visible("[id$=_contactsBar_2]"), true, "a SIM account has its tab");
+	await page.tapText("[id$=_contactsBar_tabs] *", "SIM");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 3");
+	assert.deepStrictEqual((await listNames()).sort(), ["Dr. Mary Ann Smith-Jones, PhD", "Joe Sim", "Voicemail"]);
+	assert.strictEqual(await visible("[id$=_addContactBtn]"), false, "new contacts never go to the SIM");
+	assert.strictEqual(await visible("[id$=_addFavoriteBtn]"), false);
+	// The search narrows the SIM tab too.
+	await page.fill("[id$=_inputSearchStretch_input]", "joe");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 1");
+	assert.deepStrictEqual(await listNames(), ["Joe Sim"]);
+	// Back to All: everyone again, and Add Contact.
+	await page.fill("[id$=_inputSearchStretch_input]", "");
+	await page.tapText("[id$=_contactsBar_tabs] *", "All");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length > 3");
+	assert.strictEqual(await visible("[id$=_addContactBtn]"), true);
+});
+
+t.test("sim: a contact the SIM service adds shows on the SIM tab and gets the badge", async function() {
+	await open({data: simData()});
+	await waitForList();
+	await page.tapText("[id$=_contactsBar_tabs] *", "SIM");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 3");
+	await page.eval("__MOCK__.editContact('c-oscar', {_kind: 'com.palm.contact.sim:1', accountId: '" + SIM_ACCT +
+		"', simEntryType: 'adn', simIndex: 5})");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 4");
+	assert.ok((await listNames()).indexOf("Oscar Other") >= 0);
+	assert.ok((await simBadgeNames()).indexOf("Oscar Other") >= 0);
+});
+
+t.test("sim: the SIM tab follows the SIM's contacts even when the persons do not change", async function() {
+	await open({data: simData()});
+	await waitForList();
+	await page.tapText("[id$=_contactsBar_tabs] *", "SIM");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 3");
+	// Oscar's contact is now a SIM one; his person record stays as it was.
+	await page.eval("__MOCK__.editContact('c-oscar', {_kind: 'com.palm.contact.sim:1', accountId: '" + SIM_ACCT +
+		"', simEntryType: 'adn', simIndex: 5}, true)");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 4");
+	assert.ok((await listNames()).indexOf("Oscar Other") >= 0);
+});
+
+t.test("sim: rows reused while scrolling a long list keep the right badge", async function() {
+	var d = simData();
+	for (var i = 0; i < 300; i++) {
+		var n = ("000" + i).slice(-4), onSim = i % 7 === 0;
+		d.contacts.push({_id: "c-many-" + n, _kind: onSim ? "com.palm.contact.sim:1" : "com.palm.contact.palmprofile:1",
+			accountId: onSim ? SIM_ACCT : "++HoXVTTqIccE0m1", simEntryType: onSim ? "adn" : undefined,
+			name: {givenName: "Many", familyName: "Zz" + n}});
+		d.persons.push({_id: "p-many-" + n, favorite: false, contactIds: ["c-many-" + n]});
+	}
+	await open({data: d});
+	await page.waitFor("contactsApp.view.globalPersonCollection.length > 300", 15000);
+	await waitForList();
+	for (var at of ["Many Zz0150", "Many Zz0299", "Many Zz0070"]) {
+		await scrollToPerson(at);
+		await page.waitFor("Array.prototype.some.call(document.querySelectorAll('[id*=_allContactsList] .contacts-item .name')," +
+			"function(e){return e.textContent===" + JSON.stringify(at) + ";})");
+		var rows = await page.eval("Array.prototype.filter.call(document.querySelectorAll('[id*=_allContactsList] .contacts-item'), " +
+			"function(e){return e.getBoundingClientRect().height>0;}).map(function(e){var b=e.querySelector('.sim-badge');" +
+			"return [e.querySelector('.name').textContent, !!b && b.getBoundingClientRect().width>0];})");
+		var many = rows.filter(function(r) { return /^Many Zz/.test(r[0]); });
+		assert.ok(many.length > 5, at + ": rows " + many.length);
+		many.forEach(function(r) {
+			assert.strictEqual(r[1], parseInt(r[0].slice(7), 10) % 7 === 0, at + ": " + r[0]);
+		});
+	}
+});
+
+t.test("sim: no SIM account, no SIM tab and no badges; an empty SIM says so", async function() {
+	var d = simData();
+	d.accounts = d.accounts.filter(function(inA) { return inA.templateId !== "com.palm.sim"; });
+	await open({data: d});
+	await waitForList();
+	await scrollToPerson("Joe");
+	assert.strictEqual(await visible("[id$=_contactsBar_2]"), false);
+	assert.deepStrictEqual(await simBadgeNames(), []);
+
+	d = data();
+	d.contacts = d.contacts.filter(function(inC) { return inC._id !== "c-sim"; });
+	d.persons = d.persons.filter(function(inP) { return inP._id !== "p-sim"; });
+	await open({data: d});
+	await waitForList();
+	await page.tapText("[id$=_contactsBar_tabs] *", "SIM");
+	await waitForMessage();
+	assert.strictEqual(await listMessage(), "No contacts on the SIM");
+});
+
 t.test("delete: a new contact has no Delete", async function() {
 	await open();
 	await page.tap("[id$=_addContactBtn]");
@@ -1762,7 +1885,7 @@ t.test("localisation: German strings, labels and dates, from resources/de", asyn
 	await open({locale: "de_de"});
 	assert.deepStrictEqual(await resourceFetches(), ["de/strings.json"]);
 	assert.deepStrictEqual(await page.eval("Array.prototype.map.call(document.querySelectorAll('[id$=_tabs] .onyx-radiobutton')," +
-		"function(e){return e.textContent;})"), ["Alle", "Favoriten"]);
+		"function(e){return e.textContent;})"), ["Alle", "Favoriten", "SIM"]);
 	assert.strictEqual(await page.eval("document.querySelector('[id$=_inputSearchStretch_input]').placeholder"), "Suchen");
 	await tapPerson("Anna van der Berg");
 	var rows = await detailRows();
@@ -1779,7 +1902,7 @@ t.test("localisation: a language without strings stays English, and fetches noth
 	await open({locale: "nl-NL"});
 	assert.deepStrictEqual(await resourceFetches(), []);
 	assert.deepStrictEqual(await page.eval("Array.prototype.map.call(document.querySelectorAll('[id$=_tabs] .onyx-radiobutton')," +
-		"function(e){return e.textContent;})"), ["All", "Favorites"]);
+		"function(e){return e.textContent;})"), ["All", "Favorites", "SIM"]);
 	await tapPerson("Anna van der Berg");
 	assert.ok((await detailRows()).some(function(r) { return r[0] === "Birthday" && r[1] === "March 14, 1980"; }));
 	await open({locale: "fr-FR"});
