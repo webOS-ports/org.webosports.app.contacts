@@ -1,5 +1,6 @@
 var
     kind = require('enyo/kind'),
+    utils = require('enyo/utils'),
     DataList = require('enyo/DataList'),
     VerticalDelegate = require('enyo/VerticalDelegate'),
     ContactItem = require('./ContactItem');
@@ -12,6 +13,15 @@ var ContactsList = module.exports = kind({
     scrollerOptions: {
         horizontal: "hidden",
         touch: true
+    },
+    // Its collection (AllPersonCollection) refilters in place, keeping the
+    // scroll position; a new search, tab or pick starts at the top.
+    _handlers: utils.mixin({}, [DataList.prototype._handlers, {filterChange: "filterChanged"}]),
+    // At once: reset() scrolls there animated, which the next keystroke's
+    // refilter interrupts.
+    filterChanged: function () {
+        this.$.scroller.setScrollTop(0);
+        this.reset();
     },
     components: [
         {

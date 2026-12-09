@@ -233,21 +233,30 @@ module.exports = kind({
                 message = $L("No contacts yet. Tap + to add one.");
             }
         }
+        var changed = this.$.message.get("content") !== message || this.$.message.get("showing") !== !!message;
         this.$.message.set("content", message);
         this.$.message.set("showing", !!message);
-        this.layoutGal();
+        this.layoutGal(changed);
     },
     // With no match in the list, the global address lookup goes right
     // under the message, not under an empty list.
-    layoutGal: function () {
-        var list = this.$.allContactsList, hide = this.$.galBox.showing && list.collection.length === 0;
+    // inMessageChanged false: the message is as it was. Then the bar is only
+    // resized if the list is shown or hidden: a resize makes the list lay
+    // out its rows again from estimated page sizes, which moved it by a few
+    // rows on every refetch of the persons.
+    layoutGal: function (inMessageChanged) {
+        var list = this.$.allContactsList, hide = this.$.galBox.showing && list.collection.length === 0,
+            changed = inMessageChanged !== false;
         if (list.showing === hide) {
             list.set("showing", !hide);
             if (!hide) {
                 list.refresh();
             }
+            changed = true;
         }
-        this.resize();
+        if (changed) {
+            this.resize();
+        }
     },
 
     addContactTap: function () {

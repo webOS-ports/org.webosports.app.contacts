@@ -157,6 +157,83 @@ t.test("list: a change made elsewhere shows", async function() {
 	assert.ok((await listNames()).indexOf("Oscar Other") < 0);
 });
 
+// The fixture with inCount more persons, enough to scroll a phone's list.
+// With inOnSim their contacts are on the SIM, so the SIM tab scrolls too.
+function manyPersons(inCount, inOnSim) {
+	var d = data(), base = d.contacts.filter(function(c) { return c._id === "c-oscar"; })[0];
+	for (var i = 0; i < inCount; i++) {
+		var id = "gen-" + (i < 10 ? "0" : "") + i;
+		d.contacts.push(inOnSim ? {_id: "c-" + id, _kind: "com.palm.contact.sim:1", accountId: SIM_ACCT, simEntryType: "adn",
+			simIndex: 10 + i, name: {givenName: "Extra", familyName: "Person " + id}} : {_id: "c-" + id, _kind: base._kind,
+			accountId: base.accountId, name: {givenName: "Extra", familyName: "Person " + id}});
+		d.persons.push({_id: "p-" + id, favorite: false, contactIds: ["c-" + id]});
+	}
+	return d;
+}
+//* The names of the rows the list shows: inside its scroller, not the rendered rows around them.
+function visibleNames() {
+	return page.eval("(function(){var s=contactsApp.view.$.contactsBar.$.allContactsList.$.scroller.hasNode().getBoundingClientRect();" +
+		"return Array.prototype.filter.call(document.querySelectorAll('[id*=_allContactsList] .contacts-item'),function(e){" +
+		"var r=e.getBoundingClientRect();return r.height>0 && r.bottom>s.top && r.top<s.bottom;})" +
+		".map(function(e){return e.querySelector('.name').textContent;});})()");
+}
+function listScrollTop() {
+	return page.eval("Math.round(contactsApp.view.$.contactsBar.$.allContactsList.$.scroller.getScrollTop())");
+}
+// Scrolls as a flick does: the scroll events make the list render the rows there.
+async function scrollListTo(inTop) {
+	await page.eval("contactsApp.view.$.contactsBar.$.allContactsList.$.scroller.scrollTo(0, " + inTop + ")");
+	await page.waitFor("Math.round(contactsApp.view.$.contactsBar.$.allContactsList.$.scroller.getScrollTop()) === " + inTop +
+		" && !contactsApp.view.$.contactsBar.$.allContactsList.$.scroller.$.strategy.isScrolling()");
+	await sleep(300);
+}
+function waitForListTop() {
+	return page.waitFor("Math.round(contactsApp.view.$.contactsBar.$.allContactsList.$.scroller.getScrollTop()) === 0 && " +
+		"Array.prototype.some.call(document.querySelectorAll('[id*=_allContactsList] .contacts-item'),function(e){" +
+		"var r=e.getBoundingClientRect();return r.height>0 && r.top>=0;})");
+}
+
+// A sync, a linker run or a favourite elsewhere refetches all persons
+// (the db8 watch), often every few seconds on a device: the list stays where
+// it was scrolled to and does not jump back to the top.
+t.test("list: a change made elsewhere keeps the scroll position", async function() {
+	await open({data: manyPersons(60), width: 320, height: 480});
+	await waitForList();
+	await scrollListTo(1500);
+	var shown = (await visibleNames()).join(", ");
+	await page.eval("__MOCK__.editContact('c-oscar', {name: {givenName: 'Oskar', familyName: 'Other'}})");
+	await page.waitFor("contactsApp.view.$.contactsBar.$.allContactsList.collection.find(function(m){" +
+		"return m.get('displayName')==='Oskar Other';}) !== undefined");
+	await sleep(300);
+	assert.strictEqual(await listScrollTop(), 1500);
+	assert.ok(shown.indexOf("Extra Person") >= 0, shown);
+	assert.strictEqual((await visibleNames()).join(", "), shown);
+});
+
+// A new search or the other tab starts at the top, as the legacy list.
+t.test("list: a new search and the other tab start at the top", async function() {
+	await open({data: manyPersons(60, true), width: 320, height: 480});
+	await waitForList();
+	await scrollListTo(1500);
+	await page.fill("[id$=_inputSearchStretch_input]", "Extra");
+	await page.waitFor("contactsApp.view.$.contactsBar.$.allContactsList.collection.length === 60");
+	await waitForListTop();
+	await scrollListTo(1500);
+	await page.tapText("[id$=_contactsBar_tabs] *", "Favorites");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 2");
+	await waitForListTop();
+	// From the All tab to the SIM tab, both longer than the screen.
+	await page.tapText("[id$=_contactsBar_tabs] *", "All");
+	await page.fill("[id$=_inputSearchStretch_input]", "");
+	await page.waitFor("contactsApp.view.$.contactsBar.$.allContactsList.collection.length > 60");
+	await waitForListTop();
+	await scrollListTo(1500);
+	await page.tapText("[id$=_contactsBar_tabs] *", "SIM");
+	await page.waitFor("(function(){var c=contactsApp.view.$.contactsBar.$.allContactsList.collection;" +
+		"return c.length > 60 && c.length < contactsApp.view.globalPersonCollection.length;})()");
+	await waitForListTop();
+});
+
 t.test("list: Favourites tab shows only favourites", async function() {
 	await open();
 	await page.tapText("[id$=_contactsBar_tabs] *", "Favorites");

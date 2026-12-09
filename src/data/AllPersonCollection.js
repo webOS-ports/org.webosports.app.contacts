@@ -30,6 +30,7 @@ module.exports = kind({
         sim: false            // only persons with a contact on a SIM (the SIM tab)
     },
     dividers: null,
+    filter: null,   // what the last refilter() selected by
 
     favoritesChanged: function () {
         this.refilter.apply(this, arguments);
@@ -40,13 +41,25 @@ module.exports = kind({
     searchTextChanged: function () {
         this.refilter.apply(this, arguments);
     },
+    /**
+        Fills the collection again from the global one. The persons are
+        refetched whenever one changes (the db8 watch: a sync, the linker),
+        often every few seconds on a device, so the rows are swapped in one
+        go, with a single "reset": emptying first collapsed the list's scroll
+        area and put it back at the top. Emits "filterChange" when the search,
+        tab or exclusions differ from the last time, so a list starts at the
+        top only for a new filter.
+    */
     refilter: function () {
         // Favorites has no search field (as the legacy app), so it lists all
         // of them whatever All is searching for.
         var favorites = this.favorites, simOnly = this.sim, nonFavorites = this.nonFavorites, excludeId = this.excludeId,
-            searchText = favorites ? "" : this.searchText || "";
-        this.empty();
+            searchText = favorites ? "" : this.searchText || "",
+            filter = JSON.stringify([favorites, simOnly, nonFavorites, excludeId, searchText]),
+            filterChanged = filter !== this.filter;
+        this.filter = filter;
         if (!this.globalPersonCollection) {
+            this.empty();
             return;
         }
         var found = this.globalPersonCollection.filter(function (item) {
@@ -75,6 +88,9 @@ module.exports = kind({
             }
         });
         this.dividers = dividers;
-        this.add(found);
+        this.empty(found);
+        if (filterChanged) {
+            this.emit("filterChange", {collection: this});
+        }
     }
 });
