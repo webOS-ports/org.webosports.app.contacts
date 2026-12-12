@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
+<!-- Filter glyph, drawn to sit beside search-input.svg: the same flat #1879cd,
+     a funnel of the magnifier's weight. -->
+<path d="M2.5,3.5 H17.5 L11.6,10.6 V15.6 L8.4,17.4 V10.6 Z" fill="#1879cd" stroke="#1879cd" stroke-width="1.6" stroke-linejoin="round"/>
+</svg>

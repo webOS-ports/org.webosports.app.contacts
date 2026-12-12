@@ -12,6 +12,8 @@ var
     AllPersonCollection = require('../data/AllPersonCollection'),
     presence = require('../data/presence'),
     sim = require('../data/sim'),
+    reach = require('../util/reach'),
+    LegacySelect = require('./LegacySelect'),
     accounts = require('../data/accounts'),
     gal = require('../data/gal'),
     galRules = require('../util/gal'),
@@ -57,7 +59,14 @@ module.exports = kind({
             ]
         },
         // Named as the field it replaced: the bindings and the tests know it so.
-        { name: "inputSearchStretch", kind: SearchField, placeholder: $L("Search"), onkeydown: 'inputKeydown' },
+        { name: "inputSearchStretch", kind: SearchField, placeholder: $L("Search"), onkeydown: 'inputKeydown',
+            onFilterTap: "filterTap" },
+        // The filter in use (only contacts on WhatsApp, ...): tap to show everyone again.
+        { name: "reachChip", classes: "contacts-filter-chip", showing: false, ontap: "clearReachTap",
+            attributes: {role: "button"}, components: [
+                { name: "reachChipLabel", tag: "span", classes: "contacts-filter-chip-label" },
+                { tag: "span", classes: "contacts-filter-chip-clear" }
+            ]},
         // Why the list is empty: no contacts, no favourites, or no match.
         { name: "message", classes: "contacts-list-message", showing: false },
         { name: "allContactsList", kind: ContactsList, fit: true, collection: new AllPersonCollection(), ontap: "selectPerson" },
@@ -97,8 +106,9 @@ module.exports = kind({
             this.$.addContactBtn.set("showing", !inEvent.originator.favorites && !onSim);
             // Favorites draws big pictures and no letters (contacts.css .favorites).
             this.$.allContactsList.addRemoveClass("favorites", !!inEvent.originator.favorites);
-            // and has no search, as the legacy Favorites
+            // and has no search, as the legacy Favorites, and no filter
             this.$.inputSearchStretch.set("showing", !inEvent.originator.favorites);
+            this.showReach();
             this.resetGal();
         }
     },
@@ -120,6 +130,64 @@ module.exports = kind({
         sim.onChange(this.bindSafely("simChanged"));
         this.simChanged();
         accounts.onChange(this.bindSafely("resetGal"));
+    },
+
+    // --- the filter: which contacts to show (util/reach.js) ---
+
+    // The label of a filter, translated: "Everyone", "Phone number",
+    // "WhatsApp", ...
+    reachLabel: function (inFilter) {
+        if (!inFilter) {
+            return $L("Everyone");
+        }
+        if (inFilter === reach.PHONE) {
+            return $L("Phone number");
+        }
+        if (inFilter === reach.EMAIL) {
+            return $L("Email");
+        }
+        var label = reach.label(inFilter);
+        return $L(label);
+    },
+    // The legacy menu: everyone, phone, email and the messaging services the
+    // contacts on this tab have, each with how many.
+    filterTap: function () {
+        var collection = this.$.allContactsList.collection, rect = this.$.inputSearchStretch.filterRect(),
+            choices = reach.choices(collection.tabPersons(), collection.reach), chosen = 0;
+        if (!rect) {
+            return true;
+        }
+        var labels = choices.map(function (inChoice, inIndex) {
+            if (inChoice.filter === (collection.reach || "")) {
+                chosen = inIndex;
+            }
+            return this.reachLabel(inChoice.filter) + (inChoice.filter ? " (" + inChoice.count + ")" : "");
+        }, this);
+        LegacySelect.openMenu(rect, labels, chosen, this.bindSafely(function (inIndex) {
+            this.setReach(choices[inIndex].filter);
+        }));
+        return true;
+    },
+    clearReachTap: function () {
+        this.setReach("");
+        return true;
+    },
+    //* Shows only the contacts reachable as inFilter says; "" shows everyone.
+    setReach: function (inFilter) {
+        this.$.allContactsList.collection.set("reach", inFilter || "");
+        this.showReach();
+    },
+    // The button blue and the chip under the search while a filter is on
+    // (not on Favorites, which has no search and is not filtered).
+    showReach: function () {
+        var collection = this.$.allContactsList.collection, on = !!collection.reach,
+            shown = on && !collection.favorites, chip = this.$.reachChip;
+        this.$.inputSearchStretch.set("filtered", on);
+        this.$.reachChipLabel.set("content", on ? this.reachLabel(collection.reach) : "");
+        if (chip.showing !== shown) {
+            chip.set("showing", shown);
+            this.resize();
+        }
     },
 
     // --- global address lookup ---
@@ -225,6 +293,8 @@ module.exports = kind({
         if (this.loaded && collection.length === 0) {
             if ((collection.searchText || "").trim()) {
                 message = $L("No search results found");
+            } else if (collection.reach && !collection.favorites) {
+                message = $L("No matching contacts");
             } else if (collection.favorites) {
                 message = $L("No favorites yet");
             } else if (collection.sim) {

@@ -22,6 +22,7 @@ var profiles = require(path.join(SRC, "profiles.js"));
 var presence = require(path.join(SRC, "presence.js"));
 var l10n = require(path.join(SRC, "l10n.js"));
 var gal = require(path.join(SRC, "gal.js"));
+var reach = require(path.join(SRC, "reach.js"));
 
 var ROOT = path.resolve(__dirname, "..", "..");
 var DATA = JSON.parse(fs.readFileSync(path.join(ROOT, "mock", "db8-data.json"), "utf8"));
@@ -120,6 +121,49 @@ t.test("labels: a picker offers the entry's own type too", function() {
 	assert.strictEqual(choices[0], "type_car");
 	assert.ok(choices.indexOf("type_mobile") > 0);
 	assert.strictEqual(labels.choicesFor("emails", "type_home").length, 3);
+});
+
+// --- reach -------------------------------------------------------------
+
+function reachPerson(inPhones, inEmails, inIms) {
+	return {
+		phoneNumbers: inPhones.map(function(inV) { return {value: inV, type: "type_mobile"}; }),
+		emails: inEmails.map(function(inV) { return {value: inV, type: "type_home"}; }),
+		ims: inIms.map(function(inIm) { return {type: inIm[0], value: inIm[1]}; })
+	};
+}
+t.test("reach: phone, email and each messaging service, blank addresses not counted", function() {
+	var p = reachPerson(["+31 6 1"], [], [["type_whatsapp", "+3161"], ["type_discord", "  "], ["type_whatsapp", "x"]]);
+	assert.ok(reach.matches(p, ""), "everyone");
+	assert.ok(reach.matches(p, reach.PHONE));
+	assert.ok(!reach.matches(p, reach.EMAIL));
+	assert.ok(reach.matches(p, "type_whatsapp"));
+	assert.ok(!reach.matches(p, "type_discord"), "a blank Discord name is no Discord");
+	assert.deepStrictEqual(reach.imTypes(p), ["type_whatsapp"]);
+	assert.ok(!reach.matches(reachPerson([" "], [""], []), reach.PHONE));
+	assert.ok(reach.matches(reachPerson([], ["a@b.c"], []), reach.EMAIL));
+	[null, undefined, {}, {ims: "x", phoneNumbers: {}}, {ims: [null, {type: 5}]}].forEach(function(inBad) {
+		assert.ok(!reach.matches(inBad, reach.PHONE) && !reach.matches(inBad, "type_whatsapp"), JSON.stringify(inBad));
+	});
+});
+t.test("reach: the choices are everyone, phone, email, then the services the most used first", function() {
+	var persons = [
+		reachPerson(["1"], ["a@b.c"], [["type_whatsapp", "1"], ["type_discord", "d"]]),
+		reachPerson(["2"], [], [["type_whatsapp", "2"], ["type_telegram", "t"]]),
+		reachPerson([], [], [["type_whatsapp", "3"], ["type_gometa", "g"]]),
+		reachPerson([], [], [])
+	];
+	assert.deepStrictEqual(reach.choices(persons).map(function(inC) { return [inC.filter, inC.label, inC.count]; }), [
+		["", "Everyone", 4], ["phone", "Phone number", 2], ["email", "Email", 1], ["type_whatsapp", "WhatsApp", 3],
+		["type_discord", "Discord", 1], ["type_gometa", "Facebook (E2EE)", 1], ["type_telegram", "Telegram", 1]
+	]);
+	var none = reach.choices([reachPerson([], [], [["type_signal", "s"]])]).map(function(inC) { return inC.filter; });
+	assert.deepStrictEqual(none, ["", "type_signal"], "no phone or email entry when no one has one");
+	var kept = reach.choices([reachPerson([], [], [])], "type_discord").map(function(inC) { return [inC.filter, inC.count]; });
+	assert.deepStrictEqual(kept, [["", 1], ["type_discord", 0]], "the filter in use is offered even with no one left");
+	assert.deepStrictEqual(reach.choices(null), [{filter: "", label: "Everyone", count: 0}]);
+	assert.strictEqual(reach.label("type_matrix"), "Matrix");
+	assert.strictEqual(reach.label("type_newthing"), "Newthing", "an unknown service is still readable");
 });
 
 // --- accountRules ------------------------------------------------------

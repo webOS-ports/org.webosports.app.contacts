@@ -164,8 +164,10 @@ function manyPersons(inCount, inOnSim) {
 	for (var i = 0; i < inCount; i++) {
 		var id = "gen-" + (i < 10 ? "0" : "") + i;
 		d.contacts.push(inOnSim ? {_id: "c-" + id, _kind: "com.palm.contact.sim:1", accountId: SIM_ACCT, simEntryType: "adn",
-			simIndex: 10 + i, name: {givenName: "Extra", familyName: "Person " + id}} : {_id: "c-" + id, _kind: base._kind,
-			accountId: base.accountId, name: {givenName: "Extra", familyName: "Person " + id}});
+			simIndex: 10 + i, name: {givenName: "Extra", familyName: "Person " + id},
+			phoneNumbers: [{value: "+3161000" + (100 + i), type: "type_sim"}]} : {_id: "c-" + id, _kind: base._kind,
+			accountId: base.accountId, name: {givenName: "Extra", familyName: "Person " + id},
+			phoneNumbers: [{value: "+3161000" + (100 + i), type: "type_mobile"}]});
 		d.persons.push({_id: "p-" + id, favorite: false, contactIds: ["c-" + id]});
 	}
 	return d;
@@ -232,6 +234,109 @@ t.test("list: a new search and the other tab start at the top", async function()
 	await page.waitFor("(function(){var c=contactsApp.view.$.contactsBar.$.allContactsList.collection;" +
 		"return c.length > 60 && c.length < contactsApp.view.globalPersonCollection.length;})()");
 	await waitForListTop();
+	// A filter picked from the search row's menu.
+	await scrollListTo(1500);
+	await openFilterMenu();
+	await pickFilter("Phone number");
+	await page.waitFor("contactsApp.view.$.contactsBar.$.allContactsList.collection.reach === 'phone'");
+	await waitForListTop();
+});
+
+// --- filter: which contacts to show ------------------------------------
+
+// The fixture with messaging addresses as the connectors write them.
+function reachData() {
+	var d = data();
+	function ims(inId, inIms) {
+		d.contacts.filter(function(c) { return c._id === inId; })[0].ims =
+			inIms.map(function(inIm) { return {type: inIm[0], value: inIm[1]}; });
+	}
+	ims("c-mary", [["type_whatsapp", "+31612340001"]]);
+	ims("c-zoe", [["type_whatsapp", "+31612340002"], ["type_discord", "zoe#1"]]);
+	ims("c-li", [["type_discord", "li#2"]]);
+	return d;
+}
+async function openFilterMenu() {
+	await page.tap("[id$=_inputSearchStretch_filter]");
+	await page.waitFor("(function(){var m=document.querySelector('.legacy-menu');return m&&m.getBoundingClientRect().height>0;})()");
+	return page.eval("({items:Array.prototype.map.call(document.querySelectorAll('.legacy-menu .legacy-menu-item'),function(e){return e.textContent;})," +
+		"checked:document.querySelector('.legacy-menu .legacy-menu-item.checked').textContent})");
+}
+async function pickFilter(inLabel) {
+	await page.tapText(".legacy-menu .legacy-menu-item", inLabel);
+	await page.waitFor("(function(){var m=document.querySelector('.legacy-menu');return !m||!m.getBoundingClientRect().height;})()");
+}
+function chip() {
+	return page.eval("(function(){var e=document.querySelector('[id$=_reachChip]');" +
+		"return e && e.getBoundingClientRect().height>0 ? e.textContent : '';})()");
+}
+function filterOn() {
+	return page.eval("document.querySelector('[id$=_inputSearchStretch_filter]').classList.contains('on')");
+}
+
+t.test("filter: the menu offers phone, email and the services the contacts have, with how many", async function() {
+	await open({data: reachData()});
+	await waitForList(13);
+	var menu = await openFilterMenu();
+	assert.strictEqual(menu.checked, "Everyone");
+	assert.deepStrictEqual(menu.items.slice(0, 3), ["Everyone", "Phone number (6)", "Email (5)"], menu.items.join(", "));
+	// Most used first, then by name.
+	assert.deepStrictEqual(menu.items.slice(3), ["Discord (2)", "Skype (2)", "WhatsApp (2)", "AIM (1)", "Google Talk (1)"],
+		menu.items.join(", "));
+});
+
+t.test("filter: picking a service shows only who has it, with a chip that shows everyone again", async function() {
+	await open({data: reachData()});
+	await waitForList(13);
+	assert.strictEqual(await chip(), "");
+	assert.strictEqual(await filterOn(), false);
+	await openFilterMenu();
+	await pickFilter("WhatsApp (2)");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 2");
+	assert.deepStrictEqual((await listNames()).sort(), ["Dr. Mary Ann Smith-Jones, PhD", "Zoë Ångström"].sort());
+	assert.strictEqual(await chip(), "WhatsApp");
+	assert.strictEqual(await filterOn(), true);
+	assert.strictEqual((await openFilterMenu()).checked, "WhatsApp (2)");
+	await pickFilter("Discord (2)");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 2 && " +
+		"Array.prototype.some.call(document.querySelectorAll('[id*=_allContactsList] .contacts-item .name'),function(e){" +
+		"return e.textContent.indexOf('李')>=0;})");
+	// The search narrows the filtered list.
+	await page.fill("[id$=_inputSearchStretch_input]", "zo");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 1");
+	assert.deepStrictEqual(await listNames(), ["Zoë Ångström"]);
+	await page.fill("[id$=_inputSearchStretch_input]", "");
+	// The chip shows everyone again.
+	await page.tap("[id$=_reachChip]");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 13");
+	assert.strictEqual(await chip(), "");
+	assert.strictEqual(await filterOn(), false);
+});
+
+t.test("filter: kept when the persons change, says when no one is left, not on Favorites", async function() {
+	await open({data: reachData()});
+	await waitForList(13);
+	await openFilterMenu();
+	await pickFilter("Discord (2)");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 2");
+	// A sync takes the Discord addresses away: the filter stays, and says why the list is empty.
+	await page.eval("__MOCK__.editContact('c-li', {ims: []})");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 1");
+	await page.eval("__MOCK__.editContact('c-zoe', {ims: [{type: 'type_whatsapp', value: '+31612340002'}]})");
+	await waitForMessage();
+	assert.strictEqual(await listMessage(), "No matching contacts");
+	assert.strictEqual(await chip(), "Discord");
+	assert.strictEqual((await openFilterMenu()).checked, "Discord (0)", "the filter in use stays in the menu");
+	await pickFilter("Phone number (6)");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 6");
+	// Favorites has no search and no filter: both its favourites, and no chip.
+	await page.tapText("[id$=_contactsBar_tabs] *", "Favorites");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 2");
+	assert.strictEqual(await chip(), "");
+	// Back on All the filter is still on.
+	await page.tapText("[id$=_contactsBar_tabs] *", "All");
+	await page.waitFor("document.querySelectorAll('[id*=_allContactsList] .contacts-item .name').length === 6");
+	assert.strictEqual(await chip(), "Phone number");
 });
 
 t.test("list: Favourites tab shows only favourites", async function() {

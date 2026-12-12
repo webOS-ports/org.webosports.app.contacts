@@ -8,6 +8,7 @@ var
     prefs = require('./prefs'),
     names = require('../util/names'),
     search = require('../util/search'),
+    reach = require('../util/reach'),
     sim = require('./sim');
 
 
@@ -27,7 +28,8 @@ module.exports = kind({
         searchText: "",
         excludeId: "",   // a person left out (the one a picker links to)
         nonFavorites: false,  // only persons that are not favourites (Add Favorite)
-        sim: false            // only persons with a contact on a SIM (the SIM tab)
+        sim: false,           // only persons with a contact on a SIM (the SIM tab)
+        reach: ""             // only persons reachable so (util/reach.js: "phone", "type_discord", ...)
     },
     dividers: null,
     filter: null,   // what the last refilter() selected by
@@ -41,21 +43,49 @@ module.exports = kind({
     searchTextChanged: function () {
         this.refilter.apply(this, arguments);
     },
+    reachChanged: function () {
+        this.refilter.apply(this, arguments);
+    },
+    // Whether a person belongs on the tab (Favorites, SIM) and is not left
+    // out: what the search and the reach filter then narrow.
+    onTab: function (inItem) {
+        if (this.favorites && !inItem.get("favorite")) {
+            return false;
+        }
+        if (this.sim && !sim.has(inItem.attributes)) {
+            return false;
+        }
+        if (this.nonFavorites && inItem.get("favorite")) {
+            return false;
+        }
+        return !(this.excludeId && inItem.get("_id") === this.excludeId);
+    },
+    //* The attributes of the persons on the tab, searched or not: what the
+    //* reach filter's choices are counted over.
+    tabPersons: function () {
+        var self = this;
+        return this.globalPersonCollection ? this.globalPersonCollection.filter(function (inItem) {
+            return self.onTab(inItem);
+        }).map(function (inItem) {
+            return inItem.attributes;
+        }) : [];
+    },
     /**
         Fills the collection again from the global one. The persons are
         refetched whenever one changes (the db8 watch: a sync, the linker),
         often every few seconds on a device, so the rows are swapped in one
         go, with a single "reset": emptying first collapsed the list's scroll
         area and put it back at the top. Emits "filterChange" when the search,
-        tab or exclusions differ from the last time, so a list starts at the
-        top only for a new filter.
+        the reach filter, the tab or the exclusions differ from the last
+        time, so a list starts at the top only for a new filter.
     */
     refilter: function () {
         // Favorites has no search field (as the legacy app), so it lists all
-        // of them whatever All is searching for.
-        var favorites = this.favorites, simOnly = this.sim, nonFavorites = this.nonFavorites, excludeId = this.excludeId,
+        // of them whatever All is searching for or filtering by.
+        var favorites = this.favorites, self = this,
             searchText = favorites ? "" : this.searchText || "",
-            filter = JSON.stringify([favorites, simOnly, nonFavorites, excludeId, searchText]),
+            reachBy = favorites ? "" : this.reach || "",
+            filter = JSON.stringify([favorites, this.sim, this.nonFavorites, this.excludeId, searchText, reachBy]),
             filterChanged = filter !== this.filter;
         this.filter = filter;
         if (!this.globalPersonCollection) {
@@ -63,19 +93,8 @@ module.exports = kind({
             return;
         }
         var found = this.globalPersonCollection.filter(function (item) {
-            if (favorites && !item.get("favorite")) {
-                return false;
-            }
-            if (simOnly && !sim.has(item.attributes)) {
-                return false;
-            }
-            if (nonFavorites && item.get("favorite")) {
-                return false;
-            }
-            if (excludeId && item.get("_id") === excludeId) {
-                return false;
-            }
-            return search.matches(item.get("allSearchTerms"), item.get("searchDigits"), searchText);
+            return self.onTab(item) && reach.matches(item.attributes, reachBy) &&
+                search.matches(item.get("allSearchTerms"), item.get("searchDigits"), searchText);
         });
         // Which rows start a divider (the legacy list's letter dividers): by
         // the model's euid, as models are shared with the other lists.
