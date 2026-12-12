@@ -157,3 +157,20 @@ module.exports = kind({
 		return true;
 	}
 });
+
+/**
+	Opens the legacy menu for something that is not a select (the list's
+	filter button): inLabels, inChosen checked, next to inRect as for a
+	select. inPick(index) is called with the row tapped.
+*/
+module.exports.openMenu = function (inRect, inLabels, inChosen, inPick) {
+	if (!inLabels.length) {
+		return;
+	}
+	if (!menu) {
+		menu = new Menu();
+	}
+	menu.target = {menuPick: inPick};
+	menu.setChoices(inLabels, inChosen, false);
+	menu.openAt(inRect, false);
+};

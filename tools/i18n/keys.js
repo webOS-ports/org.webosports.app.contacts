@@ -12,6 +12,7 @@ var fs = require("fs"), path = require("path");
 // file -> the non-literal $L arguments it may use
 var DYNAMIC = {
 	"src/views/ContactDetails.js": ["label"],
+	"src/views/ContactsBar.js": ["label"],
 	"src/views/EditContact.js": ["inChoice.label"]
 };
 

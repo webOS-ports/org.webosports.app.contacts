@@ -308,7 +308,7 @@ body.onyx .contacts-search-input {
     width: 100%;
     height: 42px;
     margin: 0;
-    padding: 0 34px 0 12px;
+    padding: 0 70px 0 12px;    /* the filter button and the magnifier */
     border: 0;
     outline: none;
     background: transparent;
@@ -329,6 +329,74 @@ body.onyx .contacts-search-icon {
     background: url(../../assets/search-input.svg) no-repeat 0 0;
     background-size: 20px 20px;
     pointer-events: none;
+}
+
+/* The filter button, left of the magnifier: a 36x42 target around a 20px
+   funnel, grey as the magnifier, legacy blue while a filter is on. */
+body.onyx .contacts-search-filter {
+    position: absolute;
+    top: 0;
+    right: 30px;
+    width: 36px;
+    height: 42px;
+    background: url(../../assets/filter.svg) no-repeat 8px 11px;
+    background-size: 20px 20px;
+    cursor: pointer;
+}
+body.onyx .contacts-search-filter.on {
+    background-image: url(../../assets/filter-on.svg);
+}
+
+/* The filter in use, under the search: a light blue pill with its name and
+   a clear cross; tapping it shows everyone again. */
+body.onyx .contacts-filter-chip {
+    -webkit-box-sizing: border-box;
+    box-sizing: border-box;
+    padding: 5px 10px;
+    background: @legacy-body;
+    border-bottom: 1px solid #d0d0d0;
+    text-align: left;
+    cursor: pointer;
+}
+body.onyx .contacts-filter-chip-label {
+    display: inline-block;
+    max-width: ~"calc(100% - 40px)";
+    vertical-align: middle;
+    padding: 3px 4px 3px 12px;
+    border-radius: 13px 0 0 13px;
+    background: @legacy-selected;
+    font-family: @legacy-font;
+    font-size: 15px;
+    line-height: 20px;
+    color: @legacy-blue;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+body.onyx .contacts-filter-chip-clear {
+    position: relative;
+    display: inline-block;
+    vertical-align: middle;
+    width: 26px;
+    height: 26px;
+    border-radius: 0 13px 13px 0;
+    background: @legacy-selected;
+}
+body.onyx .contacts-filter-chip-clear::before,
+body.onyx .contacts-filter-chip-clear::after {
+    content: "";
+    position: absolute;
+    left: 6px;
+    top: 12px;
+    width: 11px;
+    height: 2px;
+    background: @legacy-blue;
+    -webkit-transform: rotate(45deg);
+    transform: rotate(45deg);
+}
+body.onyx .contacts-filter-chip-clear::after {
+    -webkit-transform: rotate(-45deg);
+    transform: rotate(-45deg);
 }
 
 /* Rows (contactsui person list): 70 tall, 14px in, the picture 50x50 at

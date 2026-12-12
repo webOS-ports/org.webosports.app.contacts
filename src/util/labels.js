@@ -21,7 +21,8 @@ var LABELS = {
 		type_profile: "Profile", type_other: "Other"
 	},
 	ims: {
-		type_aim: "AIM", type_gadugadu: "Gadu-Gadu", type_gtalk: "Google Talk", type_icq: "ICQ",
+		type_aim: "AIM", type_discord: "Discord", type_gometa: "Facebook (E2EE)", type_matrix: "Matrix",
+		type_teams: "Teams", type_gadugadu: "Gadu-Gadu", type_gtalk: "Google Talk", type_icq: "ICQ",
 		type_jabber: "Jabber / XMPP", type_sametime: "Lotus Sametime", type_groupwise: "Novell GroupWise",
 		type_qq: "QQ", type_whatsapp: "WhatsApp", type_yahoo: "Yahoo", type_msn: "Windows Live",
 		type_bbm: "BlackBerry Messenger", type_facebook: "Facebook", type_imessage: "iMessage", type_imo: "imo",
