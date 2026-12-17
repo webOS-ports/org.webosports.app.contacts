@@ -307,11 +307,11 @@ module.exports = kind({
         if (!model || !action) {
             return;
         }
-        var params = {address: model.get('value'), transport: action.transport};
+        var params = {action: "dial", address: model.get('value'), transport: action.transport};
         if (inVideo) {
             params.video = true;
         }
-        this.$.applicationManagerLaunchSrvc.send({id: "com.palm.app.phone", params: params});
+        this.$.applicationManagerLaunchSrvc.send({id: "org.webosports.app.phone", params: params});
     },
     smsTap: function (inSender, inModel) {
         var url = details.smsTarget({key: inModel.get('key'), value: inModel.get('value')}, inModel.get('personId'));
