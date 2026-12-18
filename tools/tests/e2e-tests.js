@@ -550,12 +550,12 @@ t.test("details: an IM address an account can call offers chat and a call", asyn
 	await shot("details-im-popup");
 	await page.tap("[id$=_imVoiceBtn]");
 	var launches = await page.eval("__MOCK__.calls.filter(function(c){return /applicationManager\\/launch$/.test(c.url);}).map(function(c){return c.params;})");
-	assert.deepStrictEqual(launches, [{id: "com.palm.app.phone", params: {address: "anna.vdberg", transport: "com.palm.skype"}}]);
+	assert.deepStrictEqual(launches, [{id: "org.webosports.app.phone", params: {action: "dial", address: "anna.vdberg", transport: "com.palm.skype"}}]);
 	assert.strictEqual(await visible("[id$=_imPopup]"), false);
 	await tapDetail("anna.vdberg");
 	await page.waitFor("(function(){var e=document.querySelector('[id$=_imChatBtn]');return e && e.getBoundingClientRect().width>0;})()");
 	await page.tap("[id$=_imChatBtn]");
-	assert.deepStrictEqual(await opened(), ["com.palm.app.phone", "im:anna.vdberg?personId=p-anna&type=skype"]);
+	assert.deepStrictEqual(await opened(), ["org.webosports.app.phone", "im:anna.vdberg?personId=p-anna&type=skype"]);
 });
 
 t.test("details and list: IM presence shows, and follows the connectors", async function() {
