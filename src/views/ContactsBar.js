@@ -21,6 +21,13 @@ var
     ContactsList = require('./ContactsList'),
     $L = require('enyo/i18n').$L;
 
+// The global address list is searched automatically as you type: wait this
+// long (ms) after the last keystroke before asking the accounts, so a word
+// is not a request per letter, and only once the query is at least this many
+// characters - a single letter matches far too much of a directory.
+var GAL_SEARCH_DELAY = 500;
+var GAL_MIN_QUERY = 2;
+
 
 module.exports = kind({
     name: "ContactsBar",
@@ -74,10 +81,9 @@ module.exports = kind({
         // list: search it too, as the legacy list's GAL section.
         { name: "galBox", classes: "gal-box", showing: false, components: [
             { classes: "gal-divider", content: $L("GLOBAL ADDRESS LOOKUP") },
-            { classes: "gal-search-row", components: [
-                { name: "galSearchBtn", kind: Button, content: $L("Search Exchange"), ontap: "galSearchTap" },
-                { name: "galSpinner", kind: Spinner, classes: "onyx-light gal-spinner", showing: false }
-            ]},
+            // Searched automatically as you type (searchTextChanged); the
+            // spinner shows while the accounts are being asked.
+            { name: "galSpinner", kind: Spinner, classes: "onyx-light gal-spinner", showing: false },
             { name: "galScroller", kind: Scroller, classes: "gal-results", touch: true, horizontal: "hidden", showing: false,
                 components: [{ name: "galList", ontap: "galResultTap" }]},
             { name: "galMessage", classes: "gal-message", showing: false }
@@ -130,6 +136,46 @@ module.exports = kind({
         sim.onChange(this.bindSafely("simChanged"));
         this.simChanged();
         accounts.onChange(this.bindSafely("resetGal"));
+    },
+
+    // The contact list is the fit child of this FittableRows. On webOS the
+    // card is given its real size a frame or two after first paint, so this
+    // bar's first reflow can fit the list to a smaller, interim height; the
+    // DataList then lays out only a row or two and never grows on its own,
+    // as nothing reflows the bar again once the card has settled. Watch the
+    // bar's height briefly after render and re-fit whenever it changes, until
+    // it settles: resize() reflows the FittableRows (recomputing the list's
+    // height) and the DataList then relays out its rows to match. This is the
+    // same path a window resize takes - the thing that otherwise eventually
+    // corrects it - so it needs no absolute positioning, which would take the
+    // list out of flow and break the GAL box and footer below it.
+    rendered: kind.inherit(function (sup) {
+        return function () {
+            sup.apply(this, arguments);
+            this.refitTries = 0;
+            this.refitStable = 0;
+            this.refitHeight = -1;
+            this.refitList();
+        };
+    }),
+    refitList: function () {
+        if (this.destroyed || !this.hasNode()) {
+            return;
+        }
+        var height = this.getBounds().height;
+        if (height > 0 && height !== this.refitHeight) {
+            this.refitHeight = height;
+            this.refitStable = 0;
+            this.resize();
+        } else if (height > 0) {
+            this.refitStable++;
+        }
+        // Keep looking while the card is still being sized: its open can take
+        // a few hundred ms. Stop once the height has held for two checks, or
+        // after a couple of seconds, so this is a one-off at startup.
+        if (this.refitStable < 2 && ++this.refitTries < 20) {
+            this.startJob("refitList", this.bindSafely("refitList"), 100);
+        }
     },
 
     // --- the filter: which contacts to show (util/reach.js) ---
@@ -192,38 +238,48 @@ module.exports = kind({
 
     // --- global address lookup ---
 
+    // Typing searches the directory automatically, a short moment after the
+    // last keystroke (resetGal schedules it), so there is no button to tap.
     searchTextChanged: function () {
         this.resetGal();
     },
-    // A new search, another tab or other accounts: earlier results are gone.
+    // A new search, another tab or other accounts: earlier results, and any
+    // search still pending or in flight, are dropped, then - if a searchable
+    // query remains - a fresh search is scheduled. So returning to All, or an
+    // account appearing, searches the current text without another keystroke.
     resetGal: function () {
         gal.cancel();
+        this.stopJob("galSearch");
         this.galResults = [];
         this.$.galList.destroyClientControls();
         this.$.galScroller.set("showing", false);
+        this.$.galMessage.set("content", "");
         this.$.galMessage.set("showing", false);
         this.$.galSpinner.set("showing", false);
-        this.$.galSearchBtn.set("disabled", false);
         this.$.galBox.set("showing", !!(this.searchText || "").trim() && !this.$.allContactsList.collection.favorites &&
             !this.$.allContactsList.collection.sim &&
             gal.available());
         this.layoutGal();
+        this.scheduleGalSearch();
     },
-    galSearchTap: function () {
+    // Ask the accounts once typing pauses (GAL_SEARCH_DELAY) and the query is
+    // worth a request (GAL_MIN_QUERY). startJob replaces any job still
+    // pending for an earlier query, so only the latest keystroke searches;
+    // resetGal's stopJob/gal.cancel drop a pending or in-flight one outright.
+    scheduleGalSearch: function () {
         var query = (this.searchText || "").trim();
-        if (!query) {
-            return true;
+        if (!this.$.galBox.showing || query.length < GAL_MIN_QUERY) {
+            return;
         }
-        this.$.galSearchBtn.set("disabled", true);
-        this.$.galSpinner.set("showing", true);
-        gal.search(query, this.bindSafely("showGal"));
-        return true;
+        this.startJob("galSearch", this.bindSafely(function () {
+            this.$.galSpinner.set("showing", true);
+            gal.search(query, this.bindSafely("showGal"));
+        }), GAL_SEARCH_DELAY);
     },
     showGal: function (inAnswer) {
         var list = this.$.galList, message = galRules.message(inAnswer.results.length);
         this.galResults = inAnswer.results;
         this.$.galSpinner.set("showing", false);
-        this.$.galSearchBtn.set("disabled", false);
         list.destroyClientControls();
         inAnswer.results.forEach(function (inResult, inIndex) {
             list.createComponent({classes: "gal-item", content: galRules.displayName(inResult), galIndex: inIndex}, {owner: this});

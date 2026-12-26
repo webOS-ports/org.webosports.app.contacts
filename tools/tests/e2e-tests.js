@@ -1869,7 +1869,7 @@ async function openGal(inOptions) {
 	await open({data: d, gal: o.gal || {"acct-eas": GAL_ENTRIES}, acg: galAcg(), luna: o.luna});
 }
 function galShowing() {
-	return visible("[id$=_galSearchBtn]");
+	return visible(".gal-box");
 }
 function galItems() {
 	return page.eval("Array.prototype.map.call(document.querySelectorAll('.gal-item'),function(e){return e.textContent;})");
@@ -1888,12 +1888,13 @@ t.test("gal: searching All offers the global address list; a result shows read-o
 	await sleep(200);
 	assert.strictEqual(await galShowing(), false, "not on Favourites");
 	await page.tapText("[id$=_tabs] .onyx-radiobutton", "All");
-	await page.waitFor("document.querySelector('[id$=_galSearchBtn]').getBoundingClientRect().width > 0");
-	await page.tap("[id$=_galSearchBtn]");
+	// Back on All the directory is searched automatically for the text still
+	// in the box - no button, no extra keystroke.
 	await page.waitFor("document.querySelectorAll('.gal-item').length === 2");
 	assert.deepStrictEqual(await galItems(), ["Annex Meeting Room", "Berg, Annelies"], "sorted by name");
-	assert.deepStrictEqual((await lunaCalls("com.palm.eas/queryGal")).map(function(c) { return c.params; }),
-		[{accountId: "acct-eas", query: "anne", limit: 100}]);
+	(await lunaCalls("com.palm.eas/queryGal")).forEach(function(c) {
+		assert.deepStrictEqual(c.params, {accountId: "acct-eas", query: "anne", limit: 100});
+	});
 	assert.strictEqual(await galMessage(), "");
 	await shot("gal-results");
 
@@ -1937,23 +1938,21 @@ t.test("gal: none found, over 100, a failing account skipped, and a new search d
 	await openGal({accounts: [EAS_ACCOUNT, other], gal: {"acct-eas": many},
 		luna: {"luna://org.example.gal/query": {error: {errorCode: -1, errorText: "offline"}}}});
 	await search("anne", 0);
-	await page.tap("[id$=_galSearchBtn]");
 	await page.waitFor("document.querySelectorAll('.gal-item').length === 100");
 	assert.strictEqual(await galMessage(), "Over 100 results found. Please narrow your search query.");
 	assert.strictEqual((await lunaCalls("org.example.gal/query")).length, 1, "the other account was asked too");
 
 	await search("annq", 0);
 	assert.deepStrictEqual(await galItems(), [], "a new search drops the old results");
-	assert.strictEqual(await galMessage(), "");
-	await page.tap("[id$=_galSearchBtn]");
-	await page.waitFor("(function(){var e=document.querySelector('.gal-message');return e && e.textContent.length > 0;})()");
+	await page.waitFor("(function(){var e=document.querySelector('.gal-message');return e && e.getBoundingClientRect().height>0 && e.textContent.length > 0;})()");
 	assert.strictEqual(await galMessage(), "No search results found");
 
-	// An answer that comes after the search changed is not shown.
+	// An answer that arrives after the query has changed is not shown.
 	await page.eval("__MOCK__.set('luna://com.palm.eas/queryGal', {json: {results: [{displayName: 'Late Larry'}]}, delay: 500})");
-	await page.tap("[id$=_galSearchBtn]");
-	await search("anne", 0);
-	await sleep(800);
+	await search("anne", 0);          // auto-searches "anne" once typing pauses
+	await sleep(700);                 // the debounce has fired; the slow answer is in flight
+	await page.fill("[id$=_inputSearchStretch_input]", "a");   // too short to search: drops the one in flight
+	await sleep(800);                 // the slow "anne" answer arrives now, and is dropped
 	assert.deepStrictEqual(await galItems(), []);
 	assert.strictEqual(await galMessage(), "");
 	assert.strictEqual(await visible(".gal-spinner"), false);
@@ -1971,8 +1970,7 @@ t.test("gal: no section without an account that has one; LuneOS's hub has no ACG
 	d.accounts = d.accounts.concat([EAS_ACCOUNT]);
 	await open({data: d, gal: {"acct-eas": GAL_ENTRIES}});
 	await search("anne", 0);
-	await page.tap("[id$=_galSearchBtn]");
-	await page.waitFor("(function(){var e=document.querySelector('.gal-message');return e && e.textContent.length > 0;})()");
+	await page.waitFor("(function(){var e=document.querySelector('.gal-message');return e && e.getBoundingClientRect().height>0 && e.textContent.length > 0;})()");
 	assert.strictEqual(await galMessage(), "No search results found", "a refused account is skipped");
 	var calls = await page.eval("__MOCK__.calls.filter(function(c){return /com\\.palm\\.eas\\/queryGal/.test(c.url);}).map(function(c){return c.acg;})");
 	assert.deepStrictEqual(calls, ["unknown"]);
