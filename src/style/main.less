@@ -1055,6 +1055,12 @@ border-top-color:rgba(255,255,255,0.5);
     height: 32px;
     margin-right: 0.5rem;
 }
+// Enyo stretches a toolbar's children to its height, which put the title at the
+// top and the icon out of line; the toolbar centres them itself.
+body.onyx .prefs .onyx-toolbar > .prefs-title,
+body.onyx .prefs .onyx-toolbar > .prefs-header-icon {
+    height: auto;
+}
 .prefs-main {
     max-width: 36rem;
     margin-left: auto;
