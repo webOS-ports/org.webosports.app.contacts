@@ -44,7 +44,7 @@ module.exports = kind({
 					]},
 					{classes: "first-launch-text", content: $L("Or add a new account:")}
 				]},
-				{name: "addAccountBtn", kind: Button, classes: "first-launch-add", content: $L("Add an Account"), ontap: "addAccount"}
+				{name: "addAccountBtn", kind: Button, classes: "first-launch-add legacy-button-dark", content: $L("Add an Account"), ontap: "addAccount"}
 			]}
 		]},
 		// Done in the middle of the bar: the bar is a flex box, centred
